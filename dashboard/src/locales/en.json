@@ -8389,7 +8389,6 @@
     }
   },
   "connectors": {
-    "platformId": "Lynxce",
     "tabMine": "My connections",
     "loadFailed": "Failed to load connectors",
     "tabCatalog": "Catalog",
