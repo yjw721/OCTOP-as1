@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -92,6 +92,13 @@ vi.mock("../../hooks/useRailShortcuts", () => ({
 }));
 
 import styles from "../../components/RailEdgeControl.module.less";
+import {
+  NAV_RAIL_KEYBOARD_STEP,
+  NAV_RAIL_WIDTH_DEFAULT,
+  NAV_RAIL_WIDTH_KEY,
+  NAV_RAIL_WIDTH_MAX,
+  NAV_RAIL_WIDTH_MIN,
+} from "../navRailWidth";
 import MainLayout from "./index";
 
 beforeEach(() => {
@@ -146,6 +153,83 @@ describe("左侧导航接缝", () => {
     render(<MainLayout />);
     expect(
       screen.queryByRole("button", { name: /展开对话历史|收起对话历史/ }),
+    ).toBeNull();
+  });
+});
+
+describe("导航栏宽度拉伸", () => {
+  /**
+   * jsdom has no PointerEvent, so `fireEvent.pointerDown` would drop
+   * `clientX` / `button` and the drag session would never start.
+   */
+  function firePointer(
+    target: Element | Document,
+    type: string,
+    clientX: number,
+    button = 0,
+  ) {
+    const ev = new Event(type, { bubbles: true, cancelable: true }) as Event & {
+      clientX: number;
+      button: number;
+      pointerId: number;
+    };
+    Object.defineProperty(ev, "clientX", { value: clientX });
+    Object.defineProperty(ev, "button", { value: button });
+    Object.defineProperty(ev, "pointerId", { value: 1 });
+    act(() => {
+      target.dispatchEvent(ev);
+    });
+  }
+
+  it("展开时接缝提供可拖拽的宽度调节把手", () => {
+    render(<MainLayout />);
+
+    const grip = screen.getByRole("separator", { name: "调整导航栏宽度" });
+    expect(grip).toHaveAttribute("aria-orientation", "vertical");
+    expect(grip).toHaveAttribute("aria-valuenow", String(NAV_RAIL_WIDTH_DEFAULT));
+    expect(grip).toHaveAttribute("aria-valuemin", String(NAV_RAIL_WIDTH_MIN));
+    expect(grip).toHaveAttribute("aria-valuemax", String(NAV_RAIL_WIDTH_MAX));
+    expect(grip).toHaveAttribute("tabindex", "0");
+  });
+
+  it("拖动把手后宽度写入本地存储", () => {
+    render(<MainLayout />);
+
+    const grip = screen.getByRole("separator", { name: "调整导航栏宽度" });
+    firePointer(grip, "pointerdown", 100);
+    firePointer(document, "pointermove", 160);
+    firePointer(document, "pointerup", 160);
+
+    expect(localStorage.getItem(NAV_RAIL_WIDTH_KEY)).toBe(
+      String(NAV_RAIL_WIDTH_DEFAULT + 60),
+    );
+    expect(
+      screen.getByRole("separator", { name: "调整导航栏宽度" }),
+    ).toHaveAttribute("aria-valuenow", String(NAV_RAIL_WIDTH_DEFAULT + 60));
+  });
+
+  it("方向键微调宽度", () => {
+    render(<MainLayout />);
+
+    const grip = screen.getByRole("separator", { name: "调整导航栏宽度" });
+    grip.focus();
+    act(() => {
+      grip.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+
+    expect(localStorage.getItem(NAV_RAIL_WIDTH_KEY)).toBe(
+      String(NAV_RAIL_WIDTH_DEFAULT + NAV_RAIL_KEYBOARD_STEP),
+    );
+  });
+
+  it("导航栏收起时不提供把手", () => {
+    localStorage.setItem("octop:sidebar:collapsed", "true");
+    render(<MainLayout />);
+
+    expect(
+      screen.queryByRole("separator", { name: "调整导航栏宽度" }),
     ).toBeNull();
   });
 });

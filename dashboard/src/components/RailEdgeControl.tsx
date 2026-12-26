@@ -1,4 +1,4 @@
-import type { PointerEvent } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import styles from "./RailEdgeControl.module.less";
@@ -35,6 +35,18 @@ interface RailEdgeControlProps {
    */
   onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void;
   resizeLabel?: string;
+  /** Tooltip on the resize grip (how to use it). */
+  resizeTitle?: string;
+  /**
+   * Current size of the panel this edge resizes. Supplying it turns the grip
+   * into a focusable separator with live values, so the panel can also be
+   * resized from the keyboard.
+   */
+  resizeValue?: { now: number; min: number; max: number };
+  /** Arrow keys / Home / End on the focused grip. */
+  onResizeKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  /** Double-click the grip to restore the default size. */
+  onResizeReset?: () => void;
   /** Keep the divider line without the hover toggle (nav fold lives elsewhere). */
   showToggle?: boolean;
 }
@@ -55,6 +67,10 @@ export default function RailEdgeControl({
   placement = "center",
   onResizeStart,
   resizeLabel,
+  resizeTitle,
+  resizeValue,
+  onResizeKeyDown,
+  onResizeReset,
   showToggle = true,
 }: RailEdgeControlProps) {
   const { t } = useTranslation();
@@ -81,9 +97,16 @@ export default function RailEdgeControl({
         <div
           className={styles.resizeGrip}
           onPointerDown={onResizeStart}
+          onDoubleClick={onResizeReset}
+          onKeyDown={onResizeKeyDown}
           role="separator"
           aria-orientation="vertical"
           aria-label={resizeLabel ?? t("chat.resizeSidebar", "调整侧栏宽度")}
+          title={resizeTitle ?? resizeLabel}
+          tabIndex={onResizeKeyDown ? 0 : undefined}
+          aria-valuenow={resizeValue?.now}
+          aria-valuemin={resizeValue?.min}
+          aria-valuemax={resizeValue?.max}
         />
       ) : null}
       {showToggle ? (

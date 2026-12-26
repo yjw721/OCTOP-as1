@@ -269,6 +269,12 @@
   }
 }
 
+/* Dragging the seam writes the width straight to the DOM; the collapse
+   transition would make the rail lag behind the cursor. */
+.navRailResizing {
+  transition: none !important;
+}
+
 /* Collapsed icons sit on the traffic-light center line. A fixed tile, not a
    full-bleed stripe, so the active state stays clear of the seam. */
 .collapsedNav {

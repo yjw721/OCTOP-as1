@@ -30,7 +30,9 @@
     "windowMinimize": "最小化",
     "windowMaximize": "最大化",
     "windowRestore": "还原",
-    "windowClose": "关闭"
+    "windowClose": "关闭",
+    "resizeNavWidth": "调整导航栏宽度",
+    "resizeNavWidthHint": "拖动边缘调整宽度，双击复位，方向键微调"
   },
   "sharedResource": {
     "shared": "已共享",

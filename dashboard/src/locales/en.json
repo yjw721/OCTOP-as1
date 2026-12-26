@@ -30,7 +30,9 @@
     "windowMinimize": "Minimize",
     "windowMaximize": "Maximize",
     "windowRestore": "Restore",
-    "windowClose": "Close"
+    "windowClose": "Close",
+    "resizeNavWidth": "Resize navigation rail",
+    "resizeNavWidthHint": "Drag the edge to resize, double-click to reset, arrow keys to adjust"
   },
   "sharedResource": {
     "shared": "Shared",

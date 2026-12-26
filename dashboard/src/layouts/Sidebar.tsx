@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -53,6 +54,7 @@ import {
   type NavItem,
   type NavSection,
 } from "./sidebarNav";
+import { navRailWidthVars } from "./navRailWidth";
 import { sectionsFromLayout, type SidebarNavLayout } from "./sidebarNavLayout";
 import SidebarNavCustomizer from "./SidebarNavCustomizer";
 import OnboardingGuide from "../components/OnboardingGuide";
@@ -141,6 +143,15 @@ interface SidebarProps {
   /** Desktop brand-row fold. Falls back to `onToggle`. */
   onNavFold?: () => void;
   isMobile?: boolean;
+  /**
+   * User-chosen width of the expanded desktop rail. Falls back to the
+   * built-in default when the host does not offer resizing.
+   */
+  railWidth?: number;
+  /** Rail element the resize gesture writes to. */
+  railElRef?: RefObject<HTMLDivElement>;
+  /** True while the rail is being dragged — the width transition is off. */
+  isRailResizing?: boolean;
 }
 
 function historyRailLabels(
@@ -431,6 +442,9 @@ export default function Sidebar({
   onToggle,
   onNavFold,
   isMobile,
+  railWidth,
+  railElRef,
+  isRailResizing = false,
 }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -908,18 +922,25 @@ export default function Sidebar({
   // Desktop: custom sidebar with icon-only collapsed mode.
   // Expanded: fold control sits in the brand row, right of the version.
   // Collapsed: the seam's center chevron expands it, so the mark stays clear.
+  // The expanded rail honours the user's width (drag / keyboard on the seam);
+  // the collapsed rail stays a fixed icon column.
+  // On macOS the collapsed rail is the traffic-light column. Icons, logo and
+  // footer center on it; the shell centers the lights on the same line —
+  // hence the `max()` against the window-controls inset on both rails.
+  const railSize = isRailCollapsed
+    ? {
+        width: `${COLLAPSED_WIDTH}px`,
+        minWidth: `max(${COLLAPSED_WIDTH}px, var(--window-controls-inset-start, 0px))`,
+      }
+    : navRailWidthVars(railWidth ?? EXPANDED_WIDTH);
+
   return (
     <div className={styles.navRailHost}>
       <div
-        className={styles.navRail}
+        ref={railElRef}
+        className={cx(styles.navRail, isRailResizing && styles.navRailResizing)}
         style={{
-          width: isRailCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH,
-          // On macOS the collapsed rail is the traffic-light column.
-          // Icons, logo and footer center on it; the shell centers the
-          // lights on the same line.
-          minWidth: `max(${
-            isRailCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH
-          }px, var(--window-controls-inset-start, 0px))`,
+          ...railSize,
           background: "var(--fn-sidebar-bg)",
           borderRight: "none",
           transition:

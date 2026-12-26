@@ -37,4 +37,58 @@ describe("RailEdgeControl", () => {
     fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientX: 20 });
     expect(onResizeStart).toHaveBeenCalledTimes(1);
   });
+
+  it("publishes the live size and accepts keyboard resize", () => {
+    const onResizeKeyDown = vi.fn();
+    render(
+      <RailEdgeControl
+        expanded
+        onToggle={() => undefined}
+        onResizeStart={() => undefined}
+        resizeLabel="调整导航栏宽度"
+        resizeValue={{ now: 240, min: 180, max: 420 }}
+        onResizeKeyDown={onResizeKeyDown}
+      />,
+    );
+
+    const grip = screen.getByRole("separator", { name: "调整导航栏宽度" });
+    expect(grip).toHaveAttribute("aria-valuenow", "240");
+    expect(grip).toHaveAttribute("aria-valuemin", "180");
+    expect(grip).toHaveAttribute("aria-valuemax", "420");
+    expect(grip).toHaveAttribute("tabindex", "0");
+
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(onResizeKeyDown).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets the size on double click", () => {
+    const onResizeReset = vi.fn();
+    render(
+      <RailEdgeControl
+        expanded
+        onToggle={() => undefined}
+        onResizeStart={() => undefined}
+        resizeLabel="调整导航栏宽度"
+        onResizeReset={onResizeReset}
+      />,
+    );
+
+    const grip = screen.getByRole("separator", { name: "调整导航栏宽度" });
+    fireEvent.doubleClick(grip);
+    expect(onResizeReset).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the grip out of the tab order when it cannot be resized by key", () => {
+    render(
+      <RailEdgeControl
+        expanded
+        onToggle={() => undefined}
+        onResizeStart={() => undefined}
+        resizeLabel="调整侧栏宽度"
+      />,
+    );
+
+    const grip = screen.getByRole("separator", { name: "调整侧栏宽度" });
+    expect(grip).not.toHaveAttribute("tabindex");
+  });
 });

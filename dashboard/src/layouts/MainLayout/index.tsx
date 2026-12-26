@@ -30,6 +30,11 @@ import {
   railShortcutLabel,
 } from "../../utils/railShortcuts";
 import { readNavCollapsed, writeNavCollapsed } from "../navCollapsed";
+import {
+  NAV_RAIL_WIDTH_MAX,
+  NAV_RAIL_WIDTH_MIN,
+  useNavRailWidth,
+} from "../navRailWidth";
 import RequirePermission from "../../components/RequirePermission";
 import { routeNeedsPermission } from "../../utils/permissions";
 import { useLayoutMode } from "../../context/LayoutModeContext";
@@ -79,6 +84,16 @@ export default function MainLayout() {
   const [collapsed, setCollapsed] = useState(() => getSavedCollapsed());
   const [chatSidebarOpen, setChatSidebarOpen] = useChatSidebarOpen();
   const [workbenchMounted, setWorkbenchMounted] = useState(() => onWorkbench);
+
+  // The desktop nav rail can be dragged wider or narrower along its seam.
+  const {
+    width: navRailWidth,
+    isResizing: navRailResizing,
+    railElRef: navRailElRef,
+    handleResizeStart: handleNavRailResizeStart,
+    handleResizeKeyDown: handleNavRailResizeKeyDown,
+    resetWidth: resetNavRailWidth,
+  } = useNavRailWidth();
 
   useEffect(() => {
     if (onWorkbench) {
@@ -321,6 +336,9 @@ export default function MainLayout() {
                 onToggle={toggleCollapsed}
                 onNavFold={handleNavRailToggle}
                 isMobile={isMobile}
+                railWidth={navRailWidth}
+                railElRef={navRailElRef}
+                isRailResizing={navRailResizing}
               />
               {!isMobile && (
                 <RailEdgeControl
@@ -338,6 +356,27 @@ export default function MainLayout() {
                       : t("layout.collapseNav", "收起导航栏")
                   } (${railShortcutLabel("toggle-nav", isMacPlatform())})`}
                   shortcut={railShortcutAria("toggle-nav")}
+                  /* Only the expanded rail is resizable — the collapsed one
+                     is a fixed icon column. */
+                  onResizeStart={collapsed ? undefined : handleNavRailResizeStart}
+                  resizeLabel={t("layout.resizeNavWidth", "调整导航栏宽度")}
+                  resizeTitle={t(
+                    "layout.resizeNavWidthHint",
+                    "拖动边缘调整宽度，双击复位，方向键微调",
+                  )}
+                  resizeValue={
+                    collapsed
+                      ? undefined
+                      : {
+                          now: navRailWidth,
+                          min: NAV_RAIL_WIDTH_MIN,
+                          max: NAV_RAIL_WIDTH_MAX,
+                        }
+                  }
+                  onResizeKeyDown={
+                    collapsed ? undefined : handleNavRailResizeKeyDown
+                  }
+                  onResizeReset={collapsed ? undefined : resetNavRailWidth}
                 />
               )}
             </div>
