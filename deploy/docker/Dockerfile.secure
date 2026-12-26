@@ -10,10 +10,14 @@
 #
 # 构建（从仓库根目录，国内源）：
 #   docker build -f deploy/docker/Dockerfile.secure -t octop:secure \
-#     --build-arg BASE_IMAGE=ghcr.nju.edu.cn/tencentcloud/octop:1.0.3b14-full .
+#     --build-arg BASE_IMAGE=ghcr.nju.edu.cn/tencentcloud/octop:1.0.3-full .
 # 运行时需 cap_add: NET_ADMIN（见 docker-compose.secure.yml）。
+#
+# 重要：BASE_IMAGE 必须与本仓库的 src/octop 版本保持一致（当前 1.0.3）。
+# 本镜像会用本地 src/octop/infra/ 与 src/octop/api/ 覆盖官方镜像内同名目录，
+# 基镜像过旧会导致 config.py / launch.py 等未覆盖模块与覆盖后的代码不匹配。
 # =============================================================================
-ARG BASE_IMAGE=ghcr.nju.edu.cn/tencentcloud/octop:1.0.3b14-full
+ARG BASE_IMAGE=ghcr.nju.edu.cn/tencentcloud/octop:1.0.3-full
 FROM ${BASE_IMAGE}
 
 USER root
@@ -27,7 +31,7 @@ RUN apt-get update -qq \
 
 # 覆盖二次开发的后端代码（目录级覆盖，自动包含所有源码改动）：
 # - ollama_manager: 探测端点读 OLLAMA_HOST（本地模型优化）
-# - chat_projects repo + 032 迁移 + chat/projects 路由（对话项目分组）
+# - chat_projects repo + 033 迁移 + chat/projects 路由（对话项目分组）
 # - threads repo/gateway + chat/history（分组筛选与搜索）
 COPY src/octop/infra/ /app/src/octop/infra/
 COPY src/octop/api/ /app/src/octop/api/

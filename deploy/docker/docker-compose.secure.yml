@@ -62,7 +62,7 @@ services:
       - ASSETREVIEW_RAG_RERANK_TOP_N=${ASSETREVIEW_RAG_RERANK_TOP_N:-6}
       # 对齐官方 1.0.3「探测重排模型改用重排端点」：auto 先探测 /api/rerank，不可用时回退 /api/chat
       - ASSETREVIEW_RAG_RERANK_TRANSPORT=${ASSETREVIEW_RAG_RERANK_TRANSPORT:-auto}
-      # 可选：要求官方模块权限才可访问模型策略/审计/知识检索面板（空=不启用，兼容 b14）
+      # 可选：要求官方模块权限才可访问模型策略/审计/知识检索面板（空=不启用，兼容 b14 与 1.0.3）
       - ASSETREVIEW_OCTOP_MODULE_PERMISSION=${ASSETREVIEW_OCTOP_MODULE_PERMISSION:-}
       # 低级错误预审提取器的可读目录白名单（容器内绝对路径，逗号分隔）
       - LOWLEVEL_AUDIT_ALLOWED_ROOTS=${LOWLEVEL_AUDIT_ALLOWED_ROOTS:-/data/.octop}
