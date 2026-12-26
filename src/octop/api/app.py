@@ -436,6 +436,7 @@ def build_app(server: OctopServer) -> FastAPI:
     from octop.api.routers.storage_backends import user_router as storage_backends_user_router
     from octop.api.routers.tls import router as tls_router
     from octop.api.routers.voice import admin_router as admin_voice_router
+    from octop.api.routers.web_access import router as web_access_router
 
     _mount_routers(
         app,
@@ -473,6 +474,7 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(memory_defaults_router, "/api", ["settings"]),
             _RouterMount(envs.router, "/api", ["envs"]),
             _RouterMount(search.router, "/api", ["search"]),
+            _RouterMount(web_access_router, "/api", ["search"]),
             _RouterMount(providers.router, "/api/providers", ["providers"]),
             _RouterMount(voice.router, "/api/voice", ["voice"]),
             _RouterMount(admin.router, "/api/admin", ["admin"]),

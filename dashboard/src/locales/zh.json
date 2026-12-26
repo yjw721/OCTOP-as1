@@ -2201,6 +2201,7 @@
     },
     "modifiedFiles": "已修改文件（{{count}}）",
     "openBrowser": "查看浏览器",
+    "webAccessDisabled": "联网已在设置中关闭",
     "openBrowserHint": "专家正在网页中操作",
     "openTerminal": "打开终端",
     "openTrajectory": "运行轨迹",
@@ -4972,6 +4973,23 @@
           "secret": "验证 Key（captcha_key）"
         }
       }
+    },
+    "webAccess": {
+      "title": "联网",
+      "desc": "统一管控本机的全部联网能力。关闭后，任何专家与团队都无法调用联网工具；对话界面不再出现联网入口。",
+      "masterLabel": "启用联网",
+      "masterOffHint": "请先开启总开关。",
+      "scope": "生效范围：{{scope}}（全部专家与团队）",
+      "searchLabel": "联网搜索",
+      "searchHint": "搜索类工具（网页搜索、站内检索等）。关闭后模型不再获得任何搜索工具。",
+      "browserLabel": "浏览器与网页抓取",
+      "browserHint": "网页抓取、浏览器自动化与桌面截图。关闭后模型无法打开网页或操作浏览器。",
+      "stateOn": "联网已启用",
+      "stateOff": "联网已关闭",
+      "blockedTools": "当前受限工具：{{tools}}",
+      "saved": "联网设置已保存并生效",
+      "saveFailed": "保存联网设置失败",
+      "loadFailed": "加载联网设置失败"
     },
     "search": {
       "desc": "管理网络搜索提供商，供智能体检索互联网。",

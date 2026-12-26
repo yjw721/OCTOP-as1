@@ -6,6 +6,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from octop.infra.agents.settings.web_access import (
+    WEB_SEARCH_TOOLS,
+    WebAccessSettings,
+)
+
 # Tools that must remain available; ignored if present in ``tools_disabled``.
 CRITICAL_TOOLS: frozenset[str] = frozenset(
     {
@@ -19,17 +24,9 @@ CRITICAL_TOOLS: frozenset[str] = frozenset(
 )
 
 # Conditionally loaded tools — marked ``available=false`` when gated off.
-_WEB_SEARCH_TOOLS: frozenset[str] = frozenset(
-    {
-        "tavily_search",
-        "brave_search",
-        "deepseek_search",
-        "google_search",
-        "kimi_search",
-        "yuanbao_search",
-        "searchfree_search",
-    }
-)
+# The host-wide networking policy lives in ``web_access``; the search subset
+# is re-exported here so the catalog and the policy stay in sync.
+_WEB_SEARCH_TOOLS: frozenset[str] = WEB_SEARCH_TOOLS
 _MEDIA_TOOLS: frozenset[str] = frozenset({"generate_image", "generate_video", "generate_3d"})
 _MEMORY_TOOLS: frozenset[str] = frozenset({"memory_search", "memory_get", "memory_save"})
 _MOBILE_TOOLS: frozenset[str] = frozenset(
@@ -200,8 +197,14 @@ def effective_tools_disabled(
     *,
     registered_plugin_tools: list[tuple[str, str]] | None = None,
     global_plugins: Mapping[str, bool] | None = None,
+    web_access: WebAccessSettings | None = None,
 ) -> set[str]:
-    """Builtin denylist plus explicitly disabled plugin tool names."""
+    """Builtin denylist plus explicitly disabled plugin tool names.
+
+    ``web_access`` carries the host-wide networking policy: tools it gates
+    off are folded into the denylist so the harness drops them for every
+    agent, without touching each agent's own persisted config.
+    """
     disabled = tools_disabled_set(cfg)
     if registered_plugin_tools:
         disabled |= plugin_tools_disabled_names(
@@ -209,6 +212,8 @@ def effective_tools_disabled(
             registered_tools=registered_plugin_tools,
             global_plugins=global_plugins,
         )
+    if web_access is not None:
+        disabled |= web_access.disabled_tools()
     return disabled - CRITICAL_TOOLS
 
 
@@ -218,10 +223,11 @@ def managed_builtin_available(
     agent_cfg: Mapping[str, Any],
     knowledge_base_ids: list[str],
     has_peers: bool,
+    web_access: WebAccessSettings | None = None,
 ) -> bool:
     """Whether a managed catalog tool can attach on the next turn."""
     if name in MANAGED_MEMORY_TOOLS:
-        return builtin_tool_available(name, agent_cfg=agent_cfg)
+        return builtin_tool_available(name, agent_cfg=agent_cfg, web_access=web_access)
     if name in MANAGED_KNOWLEDGE_TOOLS:
         return bool(knowledge_base_ids)
     if name in MANAGED_AGENT_TOOLS:
@@ -234,6 +240,7 @@ def builtin_tool_available(
     *,
     agent_cfg: Mapping[str, Any],
     mobile_enabled: bool = False,
+    web_access: WebAccessSettings | None = None,
 ) -> bool:
     """Whether a catalog builtin is expected to be mounted for this agent."""
     if name in _MOBILE_TOOLS:
@@ -248,6 +255,8 @@ def builtin_tool_available(
         if media is False:
             return False
         return not (isinstance(media, dict) and media.get("enabled") is False)
+    if web_access is not None and not web_access.allows_tool(name):
+        return False
     if name in _WEB_SEARCH_TOOLS:
         return agent_cfg.get("web_search_tools") is not False
     if name == "acp_runner":

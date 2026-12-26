@@ -28,6 +28,7 @@ import {
 } from "../../../components/OctopCard";
 import { envsApi } from "../../../api/modules/env";
 import api, { type SearchProviderSettings } from "../../../api";
+import WebAccessPanel from "../WebAccess";
 import { customProviderLogo, getProviderLogo } from "../../../assets/providers";
 import { apiErrorMessage } from "../../../utils/apiError";
 import styles from "./index.module.less";
@@ -566,6 +567,10 @@ export default function SearchConfigPage() {
   return (
     <>
       <p className={styles.intro}>{t("advancedSettings.search.desc")}</p>
+
+      {/* Networking is governed from one place — the chat surface exposes no
+          networking toggles of its own. */}
+      <WebAccessPanel />
 
       <div className={cx(styles.status, activeSource && styles.statusOk)}>
         <span className={styles.statusIcon} aria-hidden="true">

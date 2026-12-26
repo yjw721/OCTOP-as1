@@ -109,6 +109,10 @@ from octop.infra.agents.settings.runtime_limits import (
 from octop.infra.agents.settings.runtime_limits import (
     resolve_context_max_tokens as config_context_max_tokens,
 )
+from octop.infra.agents.settings.web_access import (
+    WebAccessSettings,
+    load_web_access_settings,
+)
 from octop.infra.backend.adapter import cube_spec_scope
 from octop.infra.backend.docker_spec import (
     enrich_docker_backend_spec,
@@ -4821,10 +4825,33 @@ class AgentManager:
             cfg,
             registered_plugin_tools=registered,
             global_plugins=global_plugins,
+            web_access=self.get_web_access_settings(),
         )
         if is_team_agent(self.get_row(agent_id)):
             disabled = set(host_tools_disabled(disabled))
         self.sync_tools_disabled(agent_id, disabled)
+
+    def get_web_access_settings(self) -> WebAccessSettings:
+        """Read the host-wide networking policy persisted in SQLite settings."""
+        return load_web_access_settings(self._repos.settings_repo)
+
+    def sync_all_effective_tools_disabled(self) -> int:
+        """Re-push the effective denylist to every known agent.
+
+        Used after the host-wide networking policy changes so running agents
+        drop (or regain) the gated network tools without a restart.
+        """
+        synced = 0
+        for row in self.list_rows():
+            agent_id = getattr(row, "agent_id", None)
+            if not agent_id:
+                continue
+            try:
+                self.sync_effective_tools_disabled(agent_id)
+                synced += 1
+            except Exception:  # pragma: no cover - best-effort fan-out
+                logger.debug("Failed to sync tools for agent %s", agent_id, exc_info=True)
+        return synced
 
     # ------------------------------------------------------------------
     # Internal — validation
@@ -6266,6 +6293,7 @@ class AgentManager:
                 cfg,
                 registered_plugin_tools=registered,
                 global_plugins=global_plugins,
+                web_access=self.get_web_access_settings(),
             )
             if team_host:
                 disabled = set(host_tools_disabled(disabled))

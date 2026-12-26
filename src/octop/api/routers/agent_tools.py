@@ -23,6 +23,7 @@ from octop.infra.agents.settings.tool_catalog import (
     normalize_tools_disabled,
 )
 from octop.infra.agents.teams import HOST_TOOLS_ALLOWED, is_team_agent
+from octop.infra.agents.settings.web_access import load_web_access_settings
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.server import OctopServer
 from octop.infra.utils.locale import resolve_request_locale
@@ -215,6 +216,9 @@ async def get_tool_settings(
         catalog = BUILTIN_TOOL_CATALOG
     knowledge_ids = parse_id_list_json(getattr(row, "knowledge_base_ids", None)) or []
     has_peers = _managed_has_peers(server, user, agent_id) if managed else False
+    # The host-wide networking policy gates the web tools for every agent, so
+    # the panel shows them as unavailable instead of pretending they can run.
+    web_access = load_web_access_settings(server.services.settings_repo)
     for entry in catalog:
         allowed = not team_host or entry.name in HOST_TOOLS_ALLOWED
         disableable = (not team_host) and entry.name not in CRITICAL_TOOLS
@@ -224,12 +228,14 @@ async def get_tool_settings(
                 agent_cfg=agent_cfg,
                 knowledge_base_ids=knowledge_ids,
                 has_peers=has_peers,
+                web_access=web_access,
             )
         else:
             available = builtin_tool_available(
                 entry.name,
                 agent_cfg=agent_cfg,
                 mobile_enabled=mobile_enabled,
+                web_access=web_access,
             )
         tools.append(
             ToolSettingsItem(

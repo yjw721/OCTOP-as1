@@ -49,6 +49,7 @@ import {
   providerIdForTurn,
 } from "../../utils/disableProviderStreamUsage";
 import { useBrowserToolDetection } from "./hooks/useBrowserToolDetection";
+import { useWebAccessPolicy } from "./hooks/useWebAccessPolicy";
 import { useSkillRecordingWorkflow } from "./hooks/useSkillRecordingWorkflow";
 import { listDockFilePathsForTree } from "./utils/dockFilePath";
 import {
@@ -465,6 +466,19 @@ function ChatPageInner() {
   );
 
   refreshBrowserRef.current = refreshBrowserSession;
+
+  // Networking is governed in Settings (Models → 联网). The chat surface only
+  // consumes the policy so it can hide the web entry points instead of
+  // scattering networking toggles across the conversation UI. A live browser
+  // session keeps its entry visible so the user can still watch and stop it.
+  const { policy: webAccessPolicy } = useWebAccessPolicy();
+  const webAccessBrowserEnabled = webAccessPolicy
+    ? webAccessPolicy.enabled && webAccessPolicy.browser_enabled
+    : true;
+  const showBrowserEntry = webAccessBrowserEnabled || Boolean(browserSessionId);
+  const browserEntryDisabledHint = webAccessBrowserEnabled
+    ? undefined
+    : t("chat.webAccessDisabled", "联网已在设置中关闭");
 
   const {
     dockOpen,
@@ -1611,14 +1625,16 @@ function ChatPageInner() {
                     >
                       <FolderOpen size={18} strokeWidth={1.8} />
                     </button>
-                    <button
-                      className={styles.menuBtn}
-                      onClick={() => void handleToggleBrowserPanel()}
-                      title={t("chat.openBrowser")}
-                      aria-label={t("chat.openBrowser")}
-                    >
-                      <Globe size={18} strokeWidth={1.8} />
-                    </button>
+                    {showBrowserEntry ? (
+                      <button
+                        className={styles.menuBtn}
+                        onClick={() => void handleToggleBrowserPanel()}
+                        title={browserEntryDisabledHint ?? t("chat.openBrowser")}
+                        aria-label={t("chat.openBrowser")}
+                      >
+                        <Globe size={18} strokeWidth={1.8} />
+                      </button>
+                    ) : null}
                     {!sharedExpertViewer && panelFilePaths.length > 0 && (
                       <button
                         className={styles.menuBtn}
@@ -1948,16 +1964,18 @@ function ChatPageInner() {
                     </span>
                   </Tooltip>
                 )}
+                {showBrowserEntry ? (
                 <Tooltip
                   title={
-                    browserSessionId
+                    browserEntryDisabledHint ??
+                    (browserSessionId
                       ? t("browserWorkspace.browserStatusActive", {
                           owner:
                             browserControlOwner === "agent"
                               ? t("browserWorkspace.agentControl")
                               : t("browserWorkspace.userTakeover"),
                         })
-                      : t("browserWorkspace.browserStatusIdle")
+                      : t("browserWorkspace.browserStatusIdle"))
                   }
                   mouseEnterDelay={0.35}
                   placement="left"
@@ -1991,6 +2009,7 @@ function ChatPageInner() {
                     </button>
                   </span>
                 </Tooltip>
+                ) : null}
               </div>
             )}
 

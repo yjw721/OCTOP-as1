@@ -2201,6 +2201,7 @@
     },
     "modifiedFiles": "Modified files ({{count}})",
     "openBrowser": "View browser",
+    "webAccessDisabled": "Web access is disabled in Settings",
     "openBrowserHint": "Agent is browsing the web",
     "openTerminal": "Open terminal",
     "openTrajectory": "Trajectory",
@@ -4972,6 +4973,23 @@
           "secret": "Captcha Key (captcha_key)"
         }
       }
+    },
+    "webAccess": {
+      "title": "Web access",
+      "desc": "Govern every networking capability on this host in one place. When off, no expert or team can call a network tool and the chat surface shows no web entry.",
+      "masterLabel": "Enable web access",
+      "masterOffHint": "Turn on the master switch first.",
+      "scope": "Scope: {{scope}} (every expert and team)",
+      "searchLabel": "Web search",
+      "searchHint": "Search tools (web search, site search). When off the model gets no search tool at all.",
+      "browserLabel": "Browser and page fetch",
+      "browserHint": "Page fetch, browser automation and desktop capture. When off the model cannot open pages or drive a browser.",
+      "stateOn": "Web access is on",
+      "stateOff": "Web access is off",
+      "blockedTools": "Currently blocked tools: {{tools}}",
+      "saved": "Web access settings saved and applied",
+      "saveFailed": "Failed to save web access settings",
+      "loadFailed": "Failed to load web access settings"
     },
     "search": {
       "desc": "Manage web search providers for agents to retrieve from the internet.",
