@@ -24,6 +24,15 @@
 # PYPI_ALLOW_HOSTS / BROWSER_ALLOW_HOSTS 内置放行，不受 EXTRA_ALLOW_HOSTS 影响——
 # 缺失时「应用更新」页会报 "无法连接 PyPI"，内置浏览器访问外部站点会报
 # ERR_CONNECTION_REFUSED（同样由防火墙末尾的 REJECT 产生，并非外网故障）。
+#
+# 线上模型供应商与消息渠道的域名同样由 firewall-init.sh 内置放行
+# （MODEL_ALLOW_HOSTS / CHANNEL_ALLOW_HOSTS），不受 EXTRA_ALLOW_HOSTS 影响——
+# 缺失时「模型配置 → 线上模型」与「渠道管理」的「测试连接」会失败（报
+# Connection refused / Errno 111 / "连接模型服务超时或网络异常"），
+# 该报错同样由防火墙末尾的 REJECT 产生，并非外网故障。
+# 需要追加自建/私有部署的模型端点时，用 EXTRA_ALLOW_HOSTS 补 host:port 即可；
+# 需要**替换**（而非追加）内置模型/渠道名单时，设置 MODEL_ALLOW_HOSTS /
+# CHANNEL_ALLOW_HOSTS（传空字符串则清空该组）。
 # =============================================================================
 services:
   octop:
@@ -61,6 +70,11 @@ services:
       # 工作台内置浏览器可访问的站点（覆盖 firewall-init.sh 的内置默认）。
       # 需要访问新站点时在此追加 "host:port"，例如 "www.baidu.com:443"。
       - BROWSER_ALLOW_HOSTS=${BROWSER_ALLOW_HOSTS:-cloud.tencent.com:443 console.cloud.tencent.com:443 qcloud.com:443}
+      # 线上模型供应商域名。__default__ 表示沿用 firewall-init.sh 的内置名单；
+      # 传空字符串则清空该组；传非空值则整体替换内置名单。
+      - MODEL_ALLOW_HOSTS=${MODEL_ALLOW_HOSTS:-__default__}
+      # 消息渠道服务端点域名（语义同上）。
+      - CHANNEL_ALLOW_HOSTS=${CHANNEL_ALLOW_HOSTS:-__default__}
       # Ollama SDK 探测地址（宿主机 Ollama，与推理端点一致）
       - OLLAMA_HOST=http://host.docker.internal:11434
       # AssetReview 扩展：持久化到挂载卷，容器重建不丢业务数据

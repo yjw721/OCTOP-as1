@@ -28,6 +28,39 @@ export interface WebAccessUpdate {
   browser_enabled: boolean;
 }
 
+/**
+ * Per-endpoint connectivity verdict from the outbound probe.
+ *
+ * ``blocked_by_firewall`` means the host is allowed to leave but the egress
+ * allow list rejects it — a different fix from a dead network.
+ */
+export type OutboundStatus =
+  | "reachable"
+  | "blocked_by_firewall"
+  | "dns_failure"
+  | "timed_out"
+  | "unreachable"
+  | "invalid_url";
+
+export interface OutboundProbeResult {
+  label: string;
+  url: string;
+  host: string;
+  port: number;
+  status: OutboundStatus;
+  latency_ms?: number | null;
+  detail: string;
+  resolved_ips: string[];
+}
+
+export interface OutboundProbeReport {
+  ok: boolean;
+  checked: number;
+  reachable: number;
+  blocked: number;
+  results: OutboundProbeResult[];
+}
+
 export const webAccessApi = {
   get: () => request<WebAccessPolicy>("/web-access"),
 
@@ -36,4 +69,7 @@ export const webAccessApi = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+
+  /** Probe every configured provider's base URL and classify the outcome. */
+  diagnostics: () => request<OutboundProbeReport>("/web-access/diagnostics"),
 };

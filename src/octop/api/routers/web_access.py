@@ -20,6 +20,10 @@ from octop.infra.agents.settings.web_access import (
     load_web_access_settings,
     save_web_access_settings,
 )
+from octop.infra.utils.outbound_diagnostics import (
+    configured_provider_endpoints,
+    probe_endpoints,
+)
 
 router = APIRouter(prefix="/web-access", tags=["settings"])
 
@@ -106,3 +110,55 @@ async def put_web_access(
     if registry is not None:
         registry.sync_all_effective_tools_disabled()
     return _response(settings)
+
+
+# ─── Outbound diagnostics ───────────────────────────────────────────────────
+#
+# The policy above governs *whether tools may run*. It says nothing about
+# whether the host can actually reach the internet. On a self-hosted install
+# behind an egress whitelist, a misconfigured provider looks identical to a
+# dead network from the UI, so expose a probe that names the cause.
+
+
+class OutboundProbeResponse(BaseModel):
+    """Per-endpoint connectivity verdicts for the configured providers."""
+
+    ok: bool = Field(description="True when every endpoint is reachable.")
+    checked: int = Field(description="How many endpoints were probed.")
+    reachable: int = Field(description="How many endpoints accepted a connection.")
+    blocked: int = Field(
+        description="How many were refused by the egress whitelist."
+    )
+    results: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@router.get(
+    "/diagnostics",
+    response_model=OutboundProbeResponse,
+    summary="Probe outbound connectivity for the configured providers",
+    description=(
+        "Open a TCP connection to every enabled provider's base URL and "
+        "classify the outcome. Endpoints refused within a second are "
+        "reported as 'blocked_by_firewall' — the self-hosted image's egress "
+        "allow list rejects them — rather than as a generic network error."
+    ),
+)
+async def get_web_access_diagnostics(
+    _: Any = Depends(require_permission("search")),
+    server: Any = Depends(get_server),
+) -> OutboundProbeResponse:
+    paths = getattr(server.services, "paths", None)
+    db_path = str(getattr(paths, "db", "") or "")
+    if not db_path:
+        db_path = "/data/.octop/octop.db"
+    endpoints = configured_provider_endpoints(db_path)
+    results = await probe_endpoints(endpoints)
+    reachable = sum(1 for item in results if item.status == "reachable")
+    blocked = sum(1 for item in results if item.status == "blocked_by_firewall")
+    return OutboundProbeResponse(
+        ok=bool(results) and reachable == len(results),
+        checked=len(results),
+        reachable=reachable,
+        blocked=blocked,
+        results=[item.to_dict() for item in results],
+    )

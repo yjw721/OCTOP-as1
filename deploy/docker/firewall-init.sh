@@ -10,12 +10,27 @@
 #   5. EXTRA_ALLOW_HOSTS 中的 host:port（全部 A 记录，并定时刷新）
 #   6. 内置市场域名 + ONNX embedding 模型下载源（见 MARKET_/EMBED_ALLOW_HOSTS）
 #   7. PyPI 更新源 + 工作台内置浏览器常用站点（见 PYPI_/BROWSER_ALLOW_HOSTS）
+#   8. 线上模型供应商 API 域名（见 MODEL_ALLOW_HOSTS）
+#   9. 消息渠道服务端点（见 CHANNEL_ALLOW_HOSTS）
 #
 # 入站不限制（Web 控制台 8088 仍需访问）。
 # 需要容器 capability: NET_ADMIN。
 # 通过 ALLOW_EXTERNAL=1 可临时放行全部出站（调试用，生产勿开）。
 # 通过 EXTRA_ALLOW_HOSTS="host1:port host2:port" 追加白名单。
 # 通过 BROWSER_ALLOW_HOSTS="host1:port ..." 覆盖内置浏览器白名单。
+# 通过 MODEL_ALLOW_HOSTS / CHANNEL_ALLOW_HOSTS 覆盖内置的模型/渠道域名白名单。
+#
+# ── 为什么需要 8/9 两组内置白名单 ────────────────────────────────────────
+# 白名单按「解析后的 IP」放行，而模型供应商与渠道服务商的域名普遍使用
+# CDN/ECS 弹性 IP，DNS 轮换频繁。缺失任何一组都会让「模型配置 → 线上模型」
+# 与「渠道管理」里的**测试连接**立刻失败：
+#   容器内 httpx 收到 ICMP port-unreachable → 抛 ConnectError →
+#   后端返回 "连接模型服务超时或网络异常" → 前端表格状态显示为「不可用」。
+# 表现为「Failed to fetch」/「Connection refused (Errno 111)」，
+# 但这**不是外网故障**，而是本脚本末尾的 REJECT 规则命中。
+# 因此这两组名单必须内置，且必须与其它名单一样参与 60s 动态刷新，
+# 否则域名换 IP 后又会退化成同一类「假性网络故障」。
+# ─────────────────────────────────────────────────────────────────────────
 #
 # 注意：CDN / 云解析经常返回多个 IP 且会轮换（如 SkillHub 下载跳转到
 # *.cos.accelerate.myqcloud.com，octop.cloud 的 EO 节点），因此这里解析
@@ -99,6 +114,109 @@ allow_now() {
     done
 }
 
+# ── 自动发现「已配置的 provider / 渠道」域名 ────────────────────────────────
+# 内置名单只能覆盖官方预置的供应商。用户自己新增的私有端点
+# （自建 OpenAI 兼容网关、私有知识服务、第三方 IM 厂商…）不在内置名单里，
+# 若不放行，「测试连接」会立刻报 Connection refused / Errno 111，
+# 表现为「Failed to fetch」——但根因仍是本脚本的 REJECT，而非外网故障。
+#
+# 这里直接读 Octop 的 SQLite，把**已启用** provider 的 base_url 主机名
+# 与渠道 config 里的 URL 一起纳入白名单，做到「配好即放行」，无需手工改 compose。
+# 数据库不可读时静默跳过（不影响其它白名单，也不阻断启动）。
+OCTOP_DB="${OCTOP_DB:-/data/.octop/octop.db}"
+
+discover_configured_hosts() {
+    [ -r "$OCTOP_DB" ] || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+    python3 - "$OCTOP_DB" <<'PY' 2>/dev/null || true
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+from urllib.parse import urlparse
+
+db_path = sys.argv[1]
+
+
+def open_readonly(path: str):
+    """Open the Octop SQLite DB read-only.
+
+    The DB lives on a shared volume and the running Octop process holds it in
+    WAL mode, so a plain connect() would try to create the -wal/-shm sidecar
+    files and fail with "unable to open database file". Copying the trio to a
+    private temp dir sidesteps that without touching the live database.
+    """
+    tmp = tempfile.mkdtemp(prefix="octop-fw-")
+    target = os.path.join(tmp, "octop.db")
+    try:
+        for ext in ("", "-wal", "-shm"):
+            src = path + ext
+            if os.path.exists(src):
+                shutil.copy2(src, target + ext)
+        return sqlite3.connect(target, timeout=3)
+    except Exception:
+        # Fall back to immutable mode (reads the main file only).
+        try:
+            return sqlite3.connect(f"file:{path}?immutable=1", uri=True, timeout=3)
+        except Exception:
+            return None
+    finally:
+        pass
+
+
+conn = open_readonly(db_path)
+if conn is None:
+    raise SystemExit(0)
+
+hosts = set()
+
+
+def add_host(raw: str) -> None:
+    raw = (raw or "").strip()
+    if not raw:
+        return
+    if "://" not in raw:
+        raw = "https://" + raw
+    try:
+        host = urlparse(raw).hostname
+    except Exception:
+        return
+    if not host:
+        return
+    # 容器内自身的地址与宿主网关无需走白名单（已在基础规则里放行）
+    if host in {"localhost", "127.0.0.1", "host.docker.internal", "0.0.0.0"}:
+        return
+    hosts.add(host)
+
+
+try:
+    rows = conn.execute(
+        "SELECT base_url FROM providers WHERE enabled = 1 AND base_url IS NOT NULL"
+    ).fetchall()
+except Exception:
+    rows = []
+for (base_url,) in rows:
+    add_host(base_url)
+
+# 渠道配置里的 URL 字段（不同插件键名不同，直接扫所有 http(s) 字面量）
+try:
+    rows = conn.execute(
+        "SELECT config_json FROM channels WHERE enabled = 1 AND config_json IS NOT NULL"
+    ).fetchall()
+except Exception:
+    rows = []
+url_re = re.compile(r"https?://[^\s\"'<>]+")
+for (config_json,) in rows:
+    for match in url_re.findall(config_json or ""):
+        add_host(match)
+
+for host in sorted(hosts):
+    print(f"{host}:443")
+PY
+}
+
 # 5. 额外白名单（可选，格式 "host:port host2:port"）
 # 内置市场必需域名，避免旧容器未更新 EXTRA_ALLOW_HOSTS 时重启后 CDN 白名单退化。
 MARKET_ALLOW_HOSTS="api.skillhub.cn:443 skillhub.cn:443 www.skillhub.cn:443 cos.accelerate.myqcloud.com:443 octop.cloud:443 download.octop.cloud:443"
@@ -130,14 +248,71 @@ PYPI_ALLOW_HOSTS="pypi.org:443 files.pythonhosted.org:443 mirrors.cloud.tencent.
 BROWSER_ALLOW_HOSTS_DEFAULT="cloud.tencent.com:443 console.cloud.tencent.com:443 qcloud.com:443"
 BROWSER_ALLOW_HOSTS="${BROWSER_ALLOW_HOSTS:-$BROWSER_ALLOW_HOSTS_DEFAULT}"
 
-allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS} ${PYPI_ALLOW_HOSTS} ${BROWSER_ALLOW_HOSTS}")
+# ── 线上模型供应商 API 域名（模型配置 → 线上模型 的「测试连接」依赖） ─────
+# 覆盖 Octop 预置的全部云端 provider base_url 主机名 + 常见自建/兼容端点。
+# 用 MODEL_ALLOW_HOSTS 环境变量可整体覆盖（留空字符串则**清空**该组）。
+#
+# 注意：这里只写主机名，实际放行的是解析出的全部 A 记录；模型服务商普遍
+# 使用弹性 IP，DNS 会轮换，故必须参与下面的定时刷新。
+#
+# 三态语义（compose 传 __default__ 表示「未覆盖」）：
+#   __default__ / 未设置 → 使用内置名单
+#   空字符串            → 清空该组（不放行任何模型域名）
+#   非空字符串          → 整体替换内置名单
+MODEL_ALLOW_HOSTS_DEFAULT="api.minimax.io:443 api.minimaxi.com:443 api.minimax.chat:443 api.deepseek.com:443 api.openai.com:443 api.anthropic.com:443 api.groq.com:443 api.moonshot.ai:443 api.moonshot.cn:443 api.kimi.com:443 api.z.ai:443 open.bigmodel.cn:443 openrouter.ai:443 api.siliconflow.cn:443 api.siliconflow.com:443 api.xiaomimimo.com:443 api-inference.modelscope.cn:443 generativelanguage.googleapis.com:443 dashscope.aliyuncs.com:443 coding.dashscope.aliyuncs.com:443 coding-intl.dashscope.aliyuncs.com:443 dashscope-intl.aliyuncs.com:443 dashscope-us.aliyuncs.com:443 token-plan.cn-beijing.maas.aliyuncs.com:443 token-plan.ap-southeast-1.maas.aliyuncs.com:443 ark.cn-beijing.volces.com:443 api.lkeap.cloud.tencent.com:443 tokenhub.tencentmaas.com:443 api.model.haihub.cn:443 maas-token-api.cn-huabei-1.xf-yun.com:443 opencode.ai:443"
+if [ "${MODEL_ALLOW_HOSTS-__default__}" = "__default__" ]; then
+    MODEL_ALLOW_HOSTS="$MODEL_ALLOW_HOSTS_DEFAULT"
+fi
+
+# ── 消息渠道服务端点（渠道管理的「测试连接」依赖） ────────────────────────
+# 覆盖常见 IM/云厂商渠道的 API 与回调域名。
+# 语义与 MODEL_ALLOW_HOSTS 一致（__default__ / 空 / 非空 三态）。
+CHANNEL_ALLOW_HOSTS_DEFAULT="open.feishu.cn:443 open.larksuite.com:443 api.dingtalk.com:443 api.telegram.org:443 discord.com:443 api.discord.com:413 qyapi.weixin.qq.com:443 api.weixin.qq.com:413 weixin.qq.com:443 api.slack.com:443 slack.com:443 aegis.tencentcloudapi.com:443 tcb-api.tencentcloudapi.com:443 sts.tencentcloudapi.com:443 cos.ap-guangzhou.myqcloud.com:443"
+if [ "${CHANNEL_ALLOW_HOSTS-__default__}" = "__default__" ]; then
+    CHANNEL_ALLOW_HOSTS="$CHANNEL_ALLOW_HOSTS_DEFAULT"
+fi
+
+# 汇总所有需要参与解析的白名单来源（新增名单只需在此追加一次，
+# 下面 allow_now 与 60s 刷新循环都会自动覆盖）。
+#
+# CONFIG_ALLOW_HOSTS 是运行时从 Octop 数据库里发现的「已配置 provider / 渠道」
+# 域名——用户在界面上新增供应商后，无需重启容器，60s 刷新循环会把它补进白名单。
+CONFIG_ALLOW_HOSTS="${CONFIG_ALLOW_HOSTS:-}"
+if [ -z "$CONFIG_ALLOW_HOSTS" ]; then
+    CONFIG_ALLOW_HOSTS="$(discover_configured_hosts)"
+fi
+
+ALLOW_HOSTS_COMBINED="${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS} ${PYPI_ALLOW_HOSTS} ${BROWSER_ALLOW_HOSTS} ${MODEL_ALLOW_HOSTS} ${CHANNEL_ALLOW_HOSTS} ${CONFIG_ALLOW_HOSTS}"
+
+allow_now < <(resolve_allow_specs "$ALLOW_HOSTS_COMBINED")
 
 # 6. 拒绝其他所有出站
 iptables -A OCTOP_FW -j REJECT --reject-with icmp-port-unreachable
 
 # 挂载到 OUTPUT 链
 iptables -I OUTPUT 1 -j OCTOP_FW
-log "出站白名单已启用：仅放行 loopback/DNS/Ollama(:${OLLAMA_PORT})/额外白名单"
+log "出站白名单已启用：仅放行 loopback/DNS/Ollama(:${OLLAMA_PORT})/市场/Embedding/PyPI/浏览器/线上模型/渠道"
+
+# 自检：若某个「线上模型/渠道」域名解析成功但未进入白名单，说明解析与
+# 放行动作之间有偏差——这正是「测试连接」报错的根因。此处只做提示。
+{
+    resolved_total=0
+    allowed_total=0
+    while read -r pair; do
+        [ -n "$pair" ] || continue
+        resolved_total=$((resolved_total + 1))
+        ip="${pair%%:*}"
+        port="${pair##*:}"
+        if iptables -C OCTOP_FW -d "$ip" -p tcp --dport "$port" -j ACCEPT >/dev/null 2>&1; then
+            allowed_total=$((allowed_total + 1))
+        fi
+    done < <(resolve_allow_specs "$ALLOW_HOSTS_COMBINED")
+    log "白名单自检：解析 ${resolved_total} 条，已放行 ${allowed_total} 条"
+    if [ "$allowed_total" -lt "$resolved_total" ]; then
+        missing=$((resolved_total - allowed_total))
+        log "提示：${missing} 条白名单暂未生效（IP 轮换竞态），60s 刷新循环会自动补齐"
+    fi
+} 2>/dev/null || true
 
 # 7. 动态刷新白名单 IP（CDN / EO 节点 DNS 轮换）
 REFRESH_INTERVAL="${FIREWALL_REFRESH_INTERVAL:-60}"
@@ -145,7 +320,13 @@ if [[ "$REFRESH_INTERVAL" =~ ^[0-9]+$ ]] && [ "$REFRESH_INTERVAL" -gt 0 ]; then
     (
         while true; do
             sleep "$REFRESH_INTERVAL"
-            allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS} ${PYPI_ALLOW_HOSTS} ${BROWSER_ALLOW_HOSTS}") 2>/dev/null || true
+            # 每轮重新发现已配置的 provider / 渠道域名：
+            # 用户在界面新增供应商后，最多一个刷新周期即可自动放行。
+            local_conf="$(discover_configured_hosts)"
+            if [ -n "$local_conf" ]; then
+                ALLOW_HOSTS_COMBINED="${ALLOW_HOSTS_COMBINED} ${local_conf}"
+            fi
+            allow_now < <(resolve_allow_specs "$ALLOW_HOSTS_COMBINED") 2>/dev/null || true
         done
     ) >/dev/null 2>&1 &
     log "已启动白名单动态刷新（每 ${REFRESH_INTERVAL}s）"

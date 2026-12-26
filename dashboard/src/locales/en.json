@@ -4991,7 +4991,24 @@
       "blockedTools": "Currently blocked tools: {{tools}}",
       "saved": "Web access settings saved and applied",
       "saveFailed": "Failed to save web access settings",
-      "loadFailed": "Failed to load web access settings"
+      "loadFailed": "Failed to load web access settings",
+      "probeTitle": "Outbound connectivity diagnostics",
+      "probeHint": "Connects to every configured model endpoint and tells an egress-allow-list rejection apart from a genuinely unreachable network. Add blocked hosts to the container's allow list (EXTRA_ALLOW_HOSTS / MODEL_ALLOW_HOSTS).",
+      "probeRun": "Run diagnostics",
+      "probeFailed": "Outbound connectivity diagnostics failed",
+      "probeAllOk": "All {{count}} model endpoints are reachable",
+      "probeSomeFailed": "{{blocked}} of {{total}} endpoints are blocked by the egress allow list",
+      "probeSummaryOk": "All reachable ({{count}})",
+      "probeSummaryBad": "Reachable {{reachable}} / {{total}}",
+      "probeSummaryBlocked": "Blocked {{count}}",
+      "probeStatus": {
+        "reachable": "Reachable",
+        "blocked_by_firewall": "Blocked by allow list",
+        "dns_failure": "DNS failure",
+        "timed_out": "Timed out",
+        "unreachable": "Unreachable",
+        "invalid_url": "Invalid URL"
+      }
     },
     "search": {
       "desc": "Manage web search providers for agents to retrieve from the internet.",

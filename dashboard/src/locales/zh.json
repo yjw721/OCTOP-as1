@@ -4991,7 +4991,24 @@
       "blockedTools": "当前受限工具：{{tools}}",
       "saved": "联网设置已保存并生效",
       "saveFailed": "保存联网设置失败",
-      "loadFailed": "加载联网设置失败"
+      "loadFailed": "加载联网设置失败",
+      "probeTitle": "出站连通性诊断",
+      "probeHint": "逐一连接已配置的模型服务地址，区分「被出站白名单拦截」与「网络不可达」。被拦截的地址请加入容器的出站白名单（EXTRA_ALLOW_HOSTS / MODEL_ALLOW_HOSTS）。",
+      "probeRun": "开始诊断",
+      "probeFailed": "出站连通性诊断失败",
+      "probeAllOk": "全部 {{count}} 个模型服务地址均可连通",
+      "probeSomeFailed": "{{total}} 个地址中 {{blocked}} 个被出站白名单拦截",
+      "probeSummaryOk": "全部连通（{{count}}）",
+      "probeSummaryBad": "连通 {{reachable}} / {{total}}",
+      "probeSummaryBlocked": "被拦截 {{count}}",
+      "probeStatus": {
+        "reachable": "可连通",
+        "blocked_by_firewall": "被白名单拦截",
+        "dns_failure": "域名解析失败",
+        "timed_out": "连接超时",
+        "unreachable": "无法连接",
+        "invalid_url": "地址无效"
+      }
     },
     "search": {
       "desc": "管理网络搜索提供商，供智能体检索互联网。",
