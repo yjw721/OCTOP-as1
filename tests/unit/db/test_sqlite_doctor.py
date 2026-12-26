@@ -87,6 +87,34 @@ def test_discover_and_inspect_sqlite_files(tmp_path: Path) -> None:
     assert bad_report.error
 
 
+def test_discover_skips_unstattable_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Entries that cannot be stat'ed must be skipped, not abort the scan.
+
+    Windows raises ``WinError 1920`` for entries it cannot stat (broken
+    symlinks, reparse points pointing at a missing target). A venv under the
+    data directory is enough to trigger it, and aborting there would take
+    down ``octop doctor db`` for every other database in the tree.
+    """
+    control = tmp_path / "octop.db"
+    _create_sample_db(control)
+
+    broken = tmp_path / "venv" / "bin" / "python"
+    broken.parent.mkdir(parents=True, exist_ok=True)
+    broken.write_text("", encoding="utf-8")
+
+    real_is_file = Path.is_file
+
+    def _is_file(self: Path) -> bool:
+        if self.name == "python" and self.parent.name == "bin":
+            raise OSError(1920, "the system cannot access this file")
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _is_file)
+
+    discovered = discover_sqlite_files(tmp_path)
+    assert discovered == [control.resolve()]
+
+
 def test_recover_sqlite_file_python_iterdump_fallback(tmp_path: Path) -> None:
     db_path = tmp_path / "octop.db"
     _create_sample_db(db_path)

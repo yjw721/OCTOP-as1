@@ -70,7 +70,14 @@ def discover_sqlite_files(root: Path) -> list[Path]:
     seen: set[Path] = set()
 
     def _add(candidate: Path) -> None:
-        if not candidate.is_file() or candidate.is_symlink():
+        try:
+            if not candidate.is_file() or candidate.is_symlink():
+                return
+        except OSError:
+            # Windows can raise WinError 1920 for entries that cannot be
+            # stat'ed (broken symlinks, reparse points pointing at a missing
+            # target). A database we cannot stat is not a database we can
+            # repair, so skip it instead of aborting the whole scan.
             return
         if not _is_candidate_sqlite_file(candidate):
             return
