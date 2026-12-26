@@ -1,0 +1,59 @@
+# =============================================================================
+# Octop 涉密加固部署（本地模型 + 出站白名单）
+#
+# 从仓库根目录执行：
+#   docker compose -f deploy/docker/docker-compose.secure.yml up -d
+#
+# 前置：
+#   1. 已构建 octop:secure（见 Dockerfile.secure）
+#   2. 宿主机 Ollama 运行在 127.0.0.1:11434
+#   3. 如需追加白名单，配置 EXTRA_ALLOW_HOSTS
+#
+# 出站策略：仅放行 loopback / DNS / 宿主机 Ollama(:11434) / 额外白名单
+# 入站不限制（Web 控制台 8088 正常访问）
+# 调试放行全部出站：ALLOW_EXTERNAL=1 docker compose ... up -d
+# =============================================================================
+services:
+  octop:
+    image: octop:secure
+    container_name: octop
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN          # 容器内配置 iptables 白名单
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    shm_size: "1gb"
+    ports:
+      - "${OCTOP_PORT:-8088}:${OCTOP_PORT:-8088}"
+    volumes:
+      - ${OCTOP_DATA:-${HOME:-/root}/.octop}:/data/.octop
+      # 二次开发的前端产物（模型下拉严格过滤 + 自动同步已安装模型）。
+      # 用本地构建产物覆盖镜像内置 dashboard；注释掉此行可回退官方前端。
+      - ./../../src/octop/dashboard:/app/src/octop/dashboard:ro
+    environment:
+      - HOME=/data
+      - OCTOP_BIND_HOST=0.0.0.0
+      - OCTOP_PORT=${OCTOP_PORT:-8088}
+      - OCTOP_LOG_LEVEL=${OCTOP_LOG_LEVEL:-info}
+      - OCTOP_DEFAULT_PASSWORD=${OCTOP_DEFAULT_PASSWORD:-}
+      - OCTOP_ADMIN_USERNAME=${OCTOP_ADMIN_USERNAME:-admin}
+      - OCTOP_ADMIN_DISPLAY_NAME=${OCTOP_ADMIN_DISPLAY_NAME:-Admin}
+      # 防火墙配置
+      - OLLAMA_PORT=${OLLAMA_PORT:-11434}
+      - EXTRA_ALLOW_HOSTS=${EXTRA_ALLOW_HOSTS:-}
+      - ALLOW_EXTERNAL=${ALLOW_EXTERNAL:-0}
+      # Ollama SDK 探测地址（宿主机 Ollama，与推理端点一致）
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      # 关闭可观测性外发（涉密场景）
+      - LANGFUSE_TRACING_ENABLED=false
+      # LLM 凭证留空（走本地 Ollama）
+      # - OPENAI_API_KEY=
+      # - DASHSCOPE_API_KEY=
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:${OCTOP_PORT:-8088}/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s

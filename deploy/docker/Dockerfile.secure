@@ -1,0 +1,50 @@
+# =============================================================================
+# Octop 涉密加固镜像（本地模型 + 出站白名单）
+#
+# 基于官方 full 镜像（本地向量/OCR 齐全），增加：
+#   1. iptables（Debian trixie apt 安装）
+#   2. ollama Python SDK（本地模型探测 /api/ollama-models 需要）
+#   3. 出站白名单脚本（firewall-init.sh）
+#   4. 包装 entrypoint：先配置防火墙，再执行官方 entrypoint
+#   5. 覆盖二次开发的后端代码与前端构建产物
+#
+# 构建（从仓库根目录，国内源）：
+#   docker build -f deploy/docker/Dockerfile.secure -t octop:secure \
+#     --build-arg BASE_IMAGE=ghcr.nju.edu.cn/tencentcloud/octop:1.0.3b14-full .
+# 运行时需 cap_add: NET_ADMIN（见 docker-compose.secure.yml）。
+# =============================================================================
+ARG BASE_IMAGE=ghcr.nju.edu.cn/tencentcloud/octop:1.0.3b14-full
+FROM ${BASE_IMAGE}
+
+USER root
+
+# 安装 iptables + ollama SDK（ollama 用于探测宿主机已安装的本地模型）
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+        iptables \
+    && rm -rf /var/lib/apt/lists/* \
+    && uv pip install --python /app/.venv/bin/python --no-cache ollama
+
+# 覆盖二次开发的后端代码（目录级覆盖，自动包含所有源码改动）：
+# - ollama_manager: 探测端点读 OLLAMA_HOST（本地模型优化）
+# - chat_projects repo + 032 迁移 + chat/projects 路由（对话项目分组）
+# - threads repo/gateway + chat/history（分组筛选与搜索）
+COPY src/octop/infra/ /app/src/octop/infra/
+COPY src/octop/api/ /app/src/octop/api/
+
+# 注意：前端构建产物 src/octop/dashboard/ 被 .dockerignore 排除，无法 COPY。
+# 二次开发的前端产物通过运行时 volume 挂载覆盖（见 docker-compose.secure.yml）。
+
+# ollama SDK 读取 OLLAMA_HOST；探测端点与推理端点保持一致。
+# 运行时可用 compose environment 覆盖（默认指向 Docker 宿主机）。
+ENV OLLAMA_HOST=http://host.docker.internal:11434
+
+# 拷贝防火墙脚本与包装 entrypoint
+COPY deploy/docker/firewall-init.sh /usr/local/bin/firewall-init.sh
+COPY deploy/docker/entrypoint-secure.sh /usr/local/bin/entrypoint-secure.sh
+RUN chmod +x /usr/local/bin/firewall-init.sh /usr/local/bin/entrypoint-secure.sh
+
+# 官方 entrypoint 路径
+ENV OCTOP_ORIGINAL_ENTRYPOINT=/usr/local/bin/docker-entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/entrypoint-secure.sh"]

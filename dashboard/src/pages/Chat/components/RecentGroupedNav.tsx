@@ -1,0 +1,629 @@
+import { memo, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { Dropdown, Modal, Input } from "antd";
+import type { MenuProps } from "antd";
+import {
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  GitFork,
+  Link2,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import cx from "classnames";
+import type { Session } from "../hooks/useSessions";
+import type { OctopAgent } from "../../../context/AgentContext";
+import type { ChatProject } from "../../../api/modules/chatProject";
+import { chatProjectApi } from "../../../api/modules/chatProject";
+import { apiErrorMessage } from "../../../utils/apiError";
+import { message as antMessage } from "../../../utils/antdMessage";
+import { isImeComposing } from "../../../utils/ime";
+import { confirmDeleteConversation } from "../utils/deleteConversation";
+import { matchesNavQuery } from "../utils/navSessionSearch";
+import {
+  resolveSessionWorkStatus,
+  type SessionWorkStatus,
+} from "../utils/sessionWorkStatus";
+import { ChatNavScopeEmpty } from "./ChatNavScopeTabs";
+import SessionChannelIcon from "./SessionChannelIcon";
+import SessionShareMark from "./SessionShareMark";
+import SessionWorkStatusIcon from "./SessionWorkStatusIcon";
+import { useExpertSort } from "../hooks/useExpertSort";
+import type { ChatNavView } from "../utils/chatNavView";
+import styles from "../index.module.less";
+
+/** One conversation plus the expert it belongs to. */
+export interface NavSessionEntry {
+  session: Session;
+  agent: OctopAgent;
+}
+
+interface SessionActions {
+  activeId: string | null;
+  activeAgentId: string | null;
+  searchQuery: string;
+  liveWorkingIds: ReadonlySet<string>;
+  onSelect: (sessionId: string, agentId: string) => void;
+  onDelete: (
+    agentId: string,
+    id: string,
+    compact: boolean,
+  ) => void | Promise<boolean | null | void>;
+  onRename: (agentId: string, id: string, name: string) => void;
+  onPin: (agentId: string, id: string, pinned: boolean) => void;
+  onFork: (agentId: string, id: string) => void;
+  onShare?: (agentId: string, id: string) => void;
+  onContribute: (agentId: string, id: string, contributed: boolean) => void;
+  activeForkDisabled?: boolean;
+  activeForkDisabledHint?: string;
+}
+
+const SessionRow = memo(function SessionRow({
+  entry,
+  actions,
+}: {
+  entry: NavSessionEntry;
+  actions: SessionActions;
+}) {
+  const { t } = useTranslation();
+  const { session, agent } = entry;
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(session.name);
+  const menuInputRef = useCallback((node: HTMLInputElement | null) => {
+    if (node) {
+      node.focus();
+      node.select();
+    }
+  }, []);
+
+  const commitEdit = useCallback(() => {
+    const trimmed = editValue.trim();
+    if (trimmed && trimmed !== session.name) {
+      actions.onRename(agent.agent_id, session.id, trimmed);
+    }
+    setIsEditing(false);
+  }, [editValue, session.name, session.id, actions, agent.agent_id]);
+
+  const owned = session.owned !== false;
+  const forkDisabled = !session.hasActivity;
+  const forkHint = forkDisabled ? t("chat.forkNoAssistant") : undefined;
+  const workStatus: SessionWorkStatus = resolveSessionWorkStatus(
+    session,
+    actions.liveWorkingIds,
+  );
+  const isActive =
+    session.id === actions.activeId && agent.agent_id === actions.activeAgentId;
+
+  const menuItems: MenuProps["items"] = owned
+    ? [
+        ...(actions.onShare
+          ? [
+              {
+                key: "share",
+                label: t("chat.publicShare.action", "分享链接"),
+                icon: <Link2 size={14} />,
+                onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
+                  domEvent.stopPropagation();
+                  actions.onShare?.(agent.agent_id, session.id);
+                },
+              },
+            ]
+          : []),
+        {
+          key: "pin",
+          label: session.pinned
+            ? t("chat.unpin", "取消置顶")
+            : t("chat.pin", "置顶"),
+          icon: session.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+          onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
+            domEvent.stopPropagation();
+            actions.onPin(agent.agent_id, session.id, !session.pinned);
+          },
+        },
+        {
+          key: "fork",
+          label: t("chat.fork", "分叉"),
+          icon: <GitFork size={14} />,
+          disabled: forkDisabled || (isActive && actions.activeForkDisabled),
+          title:
+            forkDisabled || (isActive && actions.activeForkDisabled)
+              ? forkHint || actions.activeForkDisabledHint
+              : undefined,
+          onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
+            domEvent.stopPropagation();
+            actions.onFork(agent.agent_id, session.id);
+          },
+        },
+        {
+          key: "rename",
+          label: t("common.rename"),
+          icon: <Pencil size={14} />,
+          onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
+            domEvent.stopPropagation();
+            setIsEditing(true);
+          },
+        },
+        {
+          key: "delete",
+          label: t("common.delete", "Delete"),
+          icon: <Trash2 size={14} />,
+          danger: true,
+          onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
+            domEvent.stopPropagation();
+            confirmDeleteConversation(t, (compact) =>
+              actions.onDelete(agent.agent_id, session.id, compact),
+            );
+          },
+        },
+      ]
+    : [];
+
+  return (
+    <div
+      className={cx(
+        styles.sessionRow,
+        isActive && styles.sessionRowActive,
+        session.pinned && styles.sessionRowPinned,
+      )}
+      onClick={() => {
+        if (!isEditing) actions.onSelect(session.id, agent.agent_id);
+      }}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !isEditing) {
+          actions.onSelect(session.id, agent.agent_id);
+        }
+      }}
+    >
+      <span className={styles.sessionRowLead}>
+        {workStatus !== "idle" ? (
+          <SessionWorkStatusIcon status={workStatus} />
+        ) : (
+          <SessionChannelIcon
+            channelType={session.channelType}
+            size={12}
+            className={styles.sessionRowIcon}
+          />
+        )}
+      </span>
+      {isEditing ? (
+        <input
+          ref={menuInputRef}
+          className={styles.sessionNameInput}
+          value={editValue}
+          onChange={(e) => setEditValue(e.target.value)}
+          onBlur={commitEdit}
+          onKeyDown={(e) => {
+            if (isImeComposing(e)) return;
+            if (e.key === "Enter") commitEdit();
+            if (e.key === "Escape") {
+              setEditValue(session.name);
+              setIsEditing(false);
+            }
+          }}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : (
+        <>
+          <span className={styles.sessionRowTitleGroup}>
+            <span className={styles.sessionRowTitle}>{session.name}</span>
+            <SessionShareMark
+              contributed={session.contributed}
+              owned={session.owned}
+            />
+          </span>
+          <span className={styles.navSessionAgent} title={agent.name}>
+            {agent.name}
+          </span>
+          {session.pinned ? (
+            <span className={styles.sessionRowPinIndicator} title={t("chat.unpin")}>
+              <Pin size={12} strokeWidth={2} />
+            </span>
+          ) : null}
+          {menuItems.length > 0 ? (
+            <Dropdown
+              menu={{ items: menuItems }}
+              trigger={["click"]}
+              placement="bottomRight"
+            >
+              <button
+                type="button"
+                className={styles.sessionRowMore}
+                aria-label={t("common.more", "More")}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <MoreHorizontal size={15} />
+              </button>
+            </Dropdown>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+});
+
+type RecentBucketId = "today" | "yesterday" | "last7" | "earlier";
+
+function timeBucket(iso: string | null): RecentBucketId {
+  if (!iso) return "earlier";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "earlier";
+  const now = new Date();
+  const startToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
+  if (ts >= startToday) return "today";
+  if (ts >= startToday - 86400000) return "yesterday";
+  if (ts >= startToday - 7 * 86400000) return "last7";
+  return "earlier";
+}
+
+function sortEntries(a: NavSessionEntry, b: NavSessionEntry): number {
+  if (a.session.pinned !== b.session.pinned) return a.session.pinned ? -1 : 1;
+  const ta = a.session.updatedAt ? Date.parse(a.session.updatedAt) : 0;
+  const tb = b.session.updatedAt ? Date.parse(b.session.updatedAt) : 0;
+  if (ta !== tb) return tb - ta;
+  return b.session.id.localeCompare(a.session.id);
+}
+
+interface RecentGroupedNavProps extends SessionActions {
+  view: ChatNavView;
+  entries: NavSessionEntry[];
+  projects: ChatProject[];
+  onProjectsChanged?: () => void;
+  onRefreshSessions?: () => void | Promise<unknown>;
+  /** Empty-state guidance when no expert can chat yet. */
+  hasChattableAgents?: boolean;
+  unreadyExperts?: number;
+  onCreateExpert?: () => void;
+}
+
+const BUCKET_ORDER: readonly RecentBucketId[] = [
+  "today",
+  "yesterday",
+  "last7",
+  "earlier",
+];
+
+const BUCKET_LABELS: Record<
+  RecentBucketId,
+  { key: string; fallback: string }
+> = {
+  today: { key: "chat.navToday", fallback: "今天" },
+  yesterday: { key: "chat.navYesterday", fallback: "昨天" },
+  last7: { key: "chat.navLast7Days", fallback: "最近 7 天" },
+  earlier: { key: "chat.navEarlier", fallback: "更早" },
+};
+
+export default function RecentGroupedNav({
+  view,
+  entries,
+  projects,
+  onProjectsChanged,
+  onRefreshSessions,
+  hasChattableAgents = true,
+  unreadyExperts = 0,
+  onCreateExpert,
+  ...actions
+}: RecentGroupedNavProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { mode: sortMode } = useExpertSort();
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [editor, setEditor] = useState<{ mode: "create" | "rename"; project?: ChatProject } | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const toggleGroup = useCallback((id: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = actions.searchQuery.trim().toLowerCase();
+    const list = q
+      ? entries.filter(
+          (e) =>
+            matchesNavQuery(e.session.name, q) ||
+            matchesNavQuery(e.agent.name, q),
+        )
+      : entries;
+    // Newest / oldest sorting also applies to conversations inside each view.
+    if (sortMode === "recent") return [...list].sort(sortEntries);
+    return [...list].sort((a, b) => {
+      const ta = a.session.updatedAt ? Date.parse(a.session.updatedAt) : 0;
+      const tb = b.session.updatedAt ? Date.parse(b.session.updatedAt) : 0;
+      return sortMode === "oldest" ? ta - tb : tb - ta;
+    });
+  }, [entries, actions.searchQuery, sortMode]);
+
+  const recentBuckets = useMemo(() => {
+    const map = new Map<RecentBucketId, NavSessionEntry[]>();
+    for (const entry of filtered) {
+      const id = timeBucket(entry.session.updatedAt);
+      const list = map.get(id) ?? [];
+      list.push(entry);
+      map.set(id, list);
+    }
+    return BUCKET_ORDER.map((id) => ({
+      id,
+      label: t(BUCKET_LABELS[id].key, BUCKET_LABELS[id].fallback),
+      entries: map.get(id) ?? [],
+    })).filter((bucket) => bucket.entries.length > 0);
+  }, [filtered, t]);
+
+  const groupedBuckets = useMemo(() => {
+    const byProject = new Map<string, NavSessionEntry[]>();
+    const ungrouped: NavSessionEntry[] = [];
+    for (const entry of filtered) {
+      const pid = entry.session.projectId;
+      if (pid) {
+        const list = byProject.get(pid) ?? [];
+        list.push(entry);
+        byProject.set(pid, list);
+      } else {
+        ungrouped.push(entry);
+      }
+    }
+    type Section = {
+      id: string;
+      label: string;
+      icon: "folder" | "plain";
+      entries: NavSessionEntry[];
+    };
+    const sections: Section[] = projects.map((project) => ({
+      id: project.project_id,
+      label: project.name,
+      icon: "folder",
+      entries: byProject.get(project.project_id) ?? [],
+    }));
+    sections.push({
+      id: "__ungrouped__",
+      label: t("chat.projectUngrouped", "未分组"),
+      icon: "plain" as const,
+      entries: ungrouped,
+    });
+    // Keep orphaned project ids (deleted group with threads still tagged).
+    for (const [pid, list] of byProject) {
+      if (!sections.some((s) => s.id === pid)) {
+        sections.unshift({
+          id: pid,
+          label: t("chat.projectMissing", "已删除的分组"),
+          icon: "folder" as const,
+          entries: list,
+        });
+      }
+    }
+    return sections.filter((s) => s.entries.length > 0 || s.id === "__ungrouped__");
+  }, [filtered, projects, t]);
+
+  const saveEditor = useCallback(async () => {
+    const name = draftName.trim();
+    if (!name) {
+      antMessage.warning(t("chat.projectNameRequired", "请输入分组名称"));
+      return;
+    }
+    setSaving(true);
+    try {
+      if (editor?.mode === "rename" && editor.project) {
+        await chatProjectApi.update(editor.project.project_id, { name });
+        antMessage.success(t("chat.projectRenamed", "分组已重命名"));
+      } else {
+        await chatProjectApi.create({ name });
+        antMessage.success(t("chat.projectCreated", "分组已创建"));
+      }
+      setEditor(null);
+      setDraftName("");
+      onProjectsChanged?.();
+      void onRefreshSessions?.();
+    } catch (error) {
+      antMessage.error(
+        apiErrorMessage(error, t("chat.projectSaveFailed", "保存分组失败"), t),
+      );
+    } finally {
+      setSaving(false);
+    }
+  }, [draftName, editor, onProjectsChanged, onRefreshSessions, t]);
+
+  const projectMenu = useMemo<MenuProps["items"]>(() => {
+    const items: MenuProps["items"] = [
+      {
+        key: "create",
+        label: (
+          <span>
+            <Plus size={13} style={{ marginRight: 6 }} />
+            {t("chat.projectCreate", "新建分组")}
+          </span>
+        ),
+        onClick: () => {
+          setEditor({ mode: "create" });
+          setDraftName("");
+        },
+      },
+    ];
+    if (projects.length > 0) {
+      items.push({ type: "divider" });
+      for (const project of projects) {
+        items.push({
+          key: `rename-${project.project_id}`,
+          label: `${t("chat.projectRename", "重命名")}: ${project.name}`,
+          onClick: () => {
+            setEditor({ mode: "rename", project });
+            setDraftName(project.name);
+          },
+        });
+      }
+    }
+    return items;
+  }, [projects, t]);
+
+  const empty = useMemo(() => {
+    if (actions.searchQuery.trim()) {
+      return (
+        <div className={styles.agentCardSessionsEmpty}>
+          {t("chat.noSearchResults", "没有匹配的会话")}
+        </div>
+      );
+    }
+    // Preserve the expert setup guidance from the old per-expert rail: a user
+    // with zero experts and one with an unconfigured expert need different
+    // next steps, even when the new recent/grouped view has no conversations.
+    if (unreadyExperts > 0) {
+      return (
+        <div className={styles.sessionEmptyAgents}>
+          <p className={styles.sessionEmptyAgentsTitle}>
+            {t("chat.noAgentsTitle")}
+          </p>
+          <p className={styles.sessionEmptyAgentsText}>
+            {t("chat.noChattableAgentsHint")}
+          </p>
+          <button
+            type="button"
+            className={styles.sessionEmptyAgentsLink}
+            onClick={() => navigate("/experts")}
+          >
+            {t("chat.goToExperts")}
+          </button>
+        </div>
+      );
+    }
+    if (!hasChattableAgents) {
+      return (
+        <ChatNavScopeEmpty
+          scope="experts"
+          onCreate={() => onCreateExpert?.()}
+        />
+      );
+    }
+    return (
+      <div className={styles.agentCardSessionsEmpty}>
+        {t("chat.navEmptyConversations", "还没有对话，选择一个专家开始聊天。")}
+      </div>
+    );
+  }, [
+    actions.searchQuery,
+    hasChattableAgents,
+    onCreateExpert,
+    navigate,
+    t,
+    unreadyExperts,
+  ]);
+
+  return (
+    <div className={styles.recentGroupedNav}>
+      {view === "grouped" ? (
+        <div className={styles.navGroupManageRow}>
+          <Dropdown menu={{ items: projectMenu }} trigger={["click"]} placement="bottomLeft">
+            <button type="button" className={styles.sessionScopeCreate}>
+              <Plus size={14} strokeWidth={2} aria-hidden />
+              {t("chat.navManageGroups", "管理分组")}
+            </button>
+          </Dropdown>
+        </div>
+      ) : null}
+
+      {view === "recent" ? (
+        <div className={styles.sessionItems}>
+          {recentBuckets.length === 0
+            ? empty
+            : recentBuckets.map((bucket) => (
+                <section key={bucket.id} className={styles.navBucket}>
+                  <div className={styles.navBucketLabel}>{bucket.label}</div>
+                  {bucket.entries.map((entry) => (
+                    <SessionRow
+                      key={`${entry.agent.agent_id}:${entry.session.id}`}
+                      entry={entry}
+                      actions={actions}
+                    />
+                  ))}
+                </section>
+              ))}
+        </div>
+      ) : (
+        <div className={styles.sessionItems}>
+          {filtered.length === 0
+            ? empty
+            : groupedBuckets.map((section) => {
+            const collapsed = collapsedGroups.has(section.id);
+            return (
+              <section key={section.id} className={styles.navBucket}>
+                <button
+                  type="button"
+                  className={styles.navGroupHeader}
+                  aria-expanded={!collapsed}
+                  onClick={() => toggleGroup(section.id)}
+                >
+                  <span className={styles.navBucketLabel}>
+                    {section.icon === "folder" ? (
+                      collapsed ? (
+                        <Folder size={13} aria-hidden />
+                      ) : (
+                        <FolderOpen size={13} aria-hidden />
+                      )
+                    ) : null}
+                    {section.label}
+                    <span className={styles.projectCount}>{section.entries.length}</span>
+                  </span>
+                  {collapsed ? (
+                    <ChevronRight size={13} aria-hidden />
+                  ) : (
+                    <ChevronDown size={13} aria-hidden />
+                  )}
+                </button>
+                {!collapsed
+                  ? section.entries.map((entry) => (
+                      <SessionRow
+                        key={`${entry.agent.agent_id}:${entry.session.id}`}
+                        entry={entry}
+                        actions={actions}
+                      />
+                    ))
+                  : null}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal
+        open={editor !== null}
+        title={
+          editor?.mode === "rename"
+            ? t("chat.projectRenameTitle", "重命名分组")
+            : t("chat.projectCreateTitle", "新建项目分组")
+        }
+        okText={t("common.confirm", "确认")}
+        cancelText={t("common.cancel", "取消")}
+        confirmLoading={saving}
+        onCancel={() => {
+          setEditor(null);
+          setDraftName("");
+        }}
+        onOk={() => void saveEditor()}
+      >
+        <Input
+          autoFocus
+          value={draftName}
+          maxLength={64}
+          placeholder={t("chat.projectNamePlaceholder", "输入分组名称")}
+          onChange={(e) => setDraftName(e.target.value)}
+          onPressEnter={() => void saveEditor()}
+        />
+      </Modal>
+    </div>
+  );
+}
