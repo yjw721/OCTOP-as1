@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import mimetypes
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
@@ -269,6 +270,27 @@ def _install_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(status_code=err.status, content=err.to_envelope())
 
 
+def _start_market_prefetch() -> None:
+    """Warm the portal market catalogs in the background.
+
+    The expert catalog is a ~770 KB document that can arrive very slowly; a
+    warm cache keeps the market pages responsive on first use.
+    """
+    from octop.infra.market.source import start_prefetch
+
+    try:
+        start_prefetch()
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("portal market prefetch failed to start: %s", exc)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Application lifespan: warm the portal market catalogs on startup."""
+    _start_market_prefetch()
+    yield
+
+
 def build_app(server: OctopServer) -> FastAPI:
     cfg = server.services.config if server.services else getattr(server, "config", None)
     enable_dashboard = cfg.enable_dashboard if cfg else True
@@ -283,6 +305,7 @@ def build_app(server: OctopServer) -> FastAPI:
         description=API_DESCRIPTION,
         openapi_url="/api/openapi.json" if enable_api_docs else None,
         openapi_tags=OPENAPI_TAGS,
+        lifespan=_lifespan,
     )
     configure_openapi(app)
     app.state.octop_server = server

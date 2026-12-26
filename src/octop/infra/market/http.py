@@ -6,6 +6,7 @@ import errno
 import json
 import os
 import socket
+import time
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -17,6 +18,12 @@ DEFAULT_REMOTE_BASE = "https://download.octop.cloud"
 DEFAULT_PORTAL_BASE = "https://octop.cloud"
 
 FETCH_TIMEOUT_SECONDS = 8.0
+# ``urlopen(timeout=...)`` is a *per socket operation* timeout, not a total
+# budget: a slow-but-steady transfer (the portal catalog is ~770 KB and can
+# arrive at ~20 KB/s from some EdgeOne nodes) never trips it and the read
+# instead drags on for the full transfer. This wall-clock ceiling bounds the
+# whole fetch so a degraded link degrades to stale data instead of hanging.
+FETCH_DEADLINE_SECONDS = 90.0
 MAX_INDEX_BYTES = 1024 * 1024
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 READ_CHUNK = 64 * 1024
@@ -106,6 +113,7 @@ def fetch_bytes(url: str, *, limit: int) -> bytes:
         headers={"Accept": "application/json", "User-Agent": "Octop"},
     )
     try:
+        deadline = time.monotonic() + FETCH_DEADLINE_SECONDS
         with urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:  # noqa: S310
             status = int(getattr(response, "status", 200))
             if status == 404:
@@ -115,6 +123,8 @@ def fetch_bytes(url: str, *, limit: int) -> bytes:
             chunks: list[bytes] = []
             total = 0
             while True:
+                if time.monotonic() > deadline:
+                    raise PortalMarketError("timeout", network=True)
                 chunk = response.read(READ_CHUNK)
                 if not chunk:
                     break
