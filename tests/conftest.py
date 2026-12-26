@@ -121,6 +121,9 @@ def _isolated_user_home(
     home = tmp_path_factory.mktemp("user-home")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
+    # The portal market prefetch thread reaches the real network on startup;
+    # keep the test suite offline and deterministic.
+    monkeypatch.setenv("OCTOP_MARKET_PREFETCH", "0")
     for key in (
         "OCTOP_CAPTCHA_PROVIDER",
         "OCTOP_CAPTCHA_SITE_KEY",

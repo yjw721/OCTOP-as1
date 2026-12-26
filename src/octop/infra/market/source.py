@@ -19,6 +19,7 @@ request outright.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from typing import Any
@@ -53,6 +54,9 @@ def clear_market_cache() -> None:
     with _cache_cv:
         _plugin_cache = None
         _expert_cache = None
+        # A scope left in ``_loading`` by an interrupted read would make the
+        # next caller wait for a refresh that is no longer running.
+        _loading.clear()
 
 
 def _slot(scope: str) -> tuple[float, list[dict[str, Any]]] | None:
@@ -136,9 +140,18 @@ def _load_portal(scope: str) -> list[dict[str, Any]]:
 def start_prefetch() -> None:
     """Warm both portal catalogs in the background.
 
-    Safe to call more than once; only the first call starts a thread.
+    Safe to call more than once; only the first call starts a thread. Set
+    ``OCTOP_MARKET_PREFETCH=0`` to keep the process from reaching the network
+    at startup (used by the test suite).
     """
     global _prefetch_thread
+    if os.environ.get("OCTOP_MARKET_PREFETCH", "1").strip().lower() in {
+        "0",
+        "false",
+        "off",
+        "no",
+    }:
+        return
     with _cache_cv:
         if _prefetch_thread is not None and _prefetch_thread.is_alive():
             return
