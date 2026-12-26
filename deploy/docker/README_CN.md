@@ -11,12 +11,33 @@
 | `Dockerfile` | 多阶段镜像定义（构建上下文为仓库根目录） |
 | `../.dockerignore` | 构建上下文忽略规则（Podman 与 BuildKit 均适用） |
 | `docker_build.sh` | 从源码构建镜像（默认开启 BuildKit 缓存） |
+| `Dockerfile.secure` | 涉密加固镜像（本地模型 + 出站白名单），内置完整前端 |
+| `Dockerfile.secure.dockerignore` | 涉密镜像的构建上下文规则：保留 `src/octop/dashboard` |
+| `precompress-dashboard.mjs` | 为前端产物生成 `.br` / `.gz` 预压缩旁文件 |
+| `build_and_run_secure.sh` | 一键构建前端 + 镜像并启动涉密版 |
 | `docker-compose.yml` | 本地开发 / 自托管一键启动 |
 | `docker-compose.cn.yml` | 同一套服务，拉取 `ghcr.nju.edu.cn/tencentcloud/octop:latest`（不本地构建） |
 | `docker-compose.postgres.yml` | 仅 PostgreSQL（+ pgvector）开发/测试库；扩展在 `postgres/init-vector.sql` |
 | `docker-compose.cluster.yml` | 实验用：一台 PostgreSQL 加两个数据目录分开的 Octop |
 | `postgres/init-vector.sql` | 实例级 `CREATE EXTENSION vector`（initdb.d；**不**进 Octop 迁移） |
 | `docker-entrypoint.sh` | 容器入口：首次初始化数据库并启动服务 |
+
+### 涉密加固完整版（一键启动）
+
+`octop:secure` 现在是**自洽的完整版镜像**：后端源码与前端构建产物全部内置，
+运行时不再依赖把 host 上的 `src/octop/dashboard` 挂进容器。
+
+```bash
+bash deploy/docker/build_and_run_secure.sh
+```
+
+该脚本依次完成：构建前端 → 生成 `.br` / `.gz` 预压缩旁文件 → 构建镜像 →
+`docker compose up -d` → 等待 `/api/health` 通过。常用参数：
+`--skip-front`（复用已有前端产物）、`--tag <镜像标签>`、`--base-image <基镜像>`。
+
+> 预压缩旁文件必须与前端产物一同生成：Octop 的静态资源服务按
+> `Accept-Encoding` 协商 `.br` / `.gz` 兄弟文件，缺失会回落到未压缩原文件，
+> 残留旧版旁文件则会把旧首页发给用户。
 
 ### 快速开始
 

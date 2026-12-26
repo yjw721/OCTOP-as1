@@ -41,9 +41,11 @@ services:
       - "${OCTOP_PORT:-8088}:${OCTOP_PORT:-8088}"
     volumes:
       - ${OCTOP_DATA:-${HOME:-/root}/.octop}:/data/.octop
-      # 二次开发的前端产物（模型下拉严格过滤 + 自动同步已安装模型）。
-      # 用本地构建产物覆盖镜像内置 dashboard；注释掉此行可回退官方前端。
-      - ./../../src/octop/dashboard:/app/src/octop/dashboard:ro
+      # 前端产物已内置在镜像中（octop:secure 完整版），无需运行时挂载。
+      # 若要用宿主机上的 dashboard 产物热替换（例如本地改完前端想立刻验证），
+      # 取消下面一行的注释；注意此时镜像内的预压缩旁文件会被宿主机版本覆盖，
+      # 宿主机产物需自行执行 node deploy/docker/precompress-dashboard.mjs。
+      # - ./../../src/octop/dashboard:/app/src/octop/dashboard:ro
     environment:
       - HOME=/data
       - OCTOP_BIND_HOST=0.0.0.0

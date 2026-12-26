@@ -9,6 +9,10 @@
 #   5. 覆盖二次开发的后端代码与前端构建产物
 #
 # 构建（从仓库根目录，国内源）：
+#   bash deploy/docker/build_and_run_secure.sh
+# 或手动：
+#   cd dashboard && npm run build:docker
+#   node deploy/docker/precompress-dashboard.mjs src/octop/dashboard
 #   docker build -f deploy/docker/Dockerfile.secure -t octop:secure \
 #     --build-arg BASE_IMAGE=ghcr.nju.edu.cn/tencentcloud/octop:1.0.3-full .
 # 运行时需 cap_add: NET_ADMIN（见 docker-compose.secure.yml）。
@@ -16,6 +20,11 @@
 # 重要：BASE_IMAGE 必须与本仓库的 src/octop 版本保持一致（当前 1.0.3）。
 # 本镜像会用本地 src/octop/infra/ 与 src/octop/api/ 覆盖官方镜像内同名目录，
 # 基镜像过旧会导致 config.py / launch.py 等未覆盖模块与覆盖后的代码不匹配。
+#
+# 完整版镜像：前端构建产物也内置到镜像中（不再依赖运行时 volume 挂载）。
+# 预压缩旁文件（.br/.gz）由 precompress-dashboard.mjs 生成——服务端按
+# Accept-Encoding 协商这些旁文件，缺失会导致回落到未压缩原文件，残留旧版
+# 旁文件则会把旧首页发给用户。
 # =============================================================================
 ARG BASE_IMAGE=ghcr.nju.edu.cn/tencentcloud/octop:1.0.3-full
 FROM ${BASE_IMAGE}
@@ -36,8 +45,16 @@ RUN apt-get update -qq \
 COPY src/octop/infra/ /app/src/octop/infra/
 COPY src/octop/api/ /app/src/octop/api/
 
-# 注意：前端构建产物 src/octop/dashboard/ 被 .dockerignore 排除，无法 COPY。
-# 二次开发的前端产物通过运行时 volume 挂载覆盖（见 docker-compose.secure.yml）。
+# 覆盖前端构建产物。先删掉基镜像内置的旧 dashboard，避免残留旧首页
+# （含旧版 index.html.br / .gz 旁文件）与本次构建的哈希资源。
+RUN rm -rf /app/src/octop/dashboard
+COPY src/octop/dashboard/ /app/src/octop/dashboard/
+
+# 生成 .br / .gz 预压缩旁文件（与官方发布镜像一致）。基镜像自带 node 20。
+COPY deploy/docker/precompress-dashboard.mjs /tmp/precompress-dashboard.mjs
+RUN node /tmp/precompress-dashboard.mjs /app/src/octop/dashboard \
+    && rm -f /tmp/precompress-dashboard.mjs
+
 
 # ollama SDK 读取 OLLAMA_HOST；探测端点与推理端点保持一致。
 # 运行时可用 compose environment 覆盖（默认指向 Docker 宿主机）。

@@ -1,0 +1,64 @@
+# =============================================================================
+# Dockerfile.secure 专用构建上下文忽略规则
+#
+# Docker 会优先使用与 Dockerfile 同目录的 <Dockerfile名>.dockerignore，
+# 存在时完全取代仓库根目录的 .dockerignore。本文件与根目录 .dockerignore
+# 保持一致，唯一的差别是**不再排除 src/octop/dashboard**：
+#
+#   涉密加固镜像直接在基镜像之上覆盖二次开发的前端产物，镜像因此是自洽的
+#   完整版，不再依赖运行时 volume 挂载 host 上的 dashboard 目录。
+#
+# 覆盖规则里已排除 dashboard/node_modules 等宿主开发依赖；构建上下文只多出
+# 一份前端产物（约 75 MB + 预压缩旁文件）。
+# =============================================================================
+
+# Git and IDE
+.git
+.gitignore
+.idea
+.vscode
+*.md
+!README.md
+
+# Python dev and cache
+__pycache__
+*.py[cod]
+*$py.class
+.venv
+venv
+.pytest_cache
+.coverage
+htmlcov
+.tox
+.mypy_cache
+.ruff_cache
+dist
+build
+*.egg-info
+
+# Tests (not needed in runtime image)
+tests
+.pre-commit-config.yaml
+
+# Frontend: 宿主开发依赖与 vite 中间产物不进上下文；
+# src/octop/dashboard 保留 —— 涉密镜像直接内置完整前端。
+dashboard/node_modules
+dashboard/.vite
+dashboard/dist
+node_modules
+**/node_modules
+**/.vite
+
+# Example and local config (mount at runtime instead)
+.env
+.env.*
+!.env.example
+
+# Marketplace catalog is not part of the runtime image.
+marketplace
+
+# Misc
+.DS_Store
+*.log
+logs
+agent-transcripts
