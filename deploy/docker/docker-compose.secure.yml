@@ -12,6 +12,10 @@
 # 出站策略：仅放行 loopback / DNS / 宿主机 Ollama(:11434) / 额外白名单
 # 默认额外白名单含三大市场域名及 SkillHub 下载 CDN（*.cos.accelerate.myqcloud.com），
 # 如需收紧可覆盖 EXTRA_ALLOW_HOSTS=""
+# 注意：ONNX embedding 模型下载源（COS 镜像桶 / huggingface.co / hf-mirror.com 及其
+# LFS CDN）由 firewall-init.sh 的 EMBED_ALLOW_HOSTS 内置放行，**不受 EXTRA_ALLOW_HOSTS
+# 覆盖影响**——三个源全被拦时 embedding 会报 "All embedding download sources failed:
+# ... Connection refused (Errno 111)"，该报错实为本机出网策略拦截，非外网故障。
 # 入站不限制（Web 控制台 8088 正常访问）
 # 调试放行全部出站：ALLOW_EXTERNAL=1 docker compose ... up -d
 # =============================================================================
@@ -44,7 +48,7 @@ services:
       - OCTOP_ADMIN_DISPLAY_NAME=${OCTOP_ADMIN_DISPLAY_NAME:-Admin}
       # 防火墙配置
       - OLLAMA_PORT=${OLLAMA_PORT:-11434}
-      - EXTRA_ALLOW_HOSTS=${EXTRA_ALLOW_HOSTS:-octop.cloud:443 download.octop.cloud:443 api.skillhub.cn:443 skillhub.cn:443 www.skillhub.cn:443 cos.accelerate.myqcloud.com:443}
+      - EXTRA_ALLOW_HOSTS=${EXTRA_ALLOW_HOSTS:-octop.cloud:443 download.octop.cloud:443 api.skillhub.cn:443 skillhub.cn:443 www.skillhub.cn:443 cos.accelerate.myqcloud.com:443 octop-1258344699.cos.ap-guangzhou.myqcloud.com:443 huggingface.co:443 hf-mirror.com:443 cdn-lfs.huggingface.co:443 cdn-lfs-us-1.hf.co:443 cas-bridge.xethub.hf.co:443 cdn-lfs.hf-mirror.com:443}
       - ALLOW_EXTERNAL=${ALLOW_EXTERNAL:-0}
       # Ollama SDK 探测地址（宿主机 Ollama，与推理端点一致）
       - OLLAMA_HOST=http://host.docker.internal:11434

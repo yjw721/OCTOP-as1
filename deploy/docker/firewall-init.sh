@@ -8,6 +8,7 @@
 #   3. 宿主机 Ollama（host.docker.internal 的 11434，本地模型推理）
 #   4. 已建立/相关连接（ESTABLISHED,RELATED）
 #   5. EXTRA_ALLOW_HOSTS 中的 host:port（全部 A 记录，并定时刷新）
+#   6. 内置市场域名 + ONNX embedding 模型下载源（见 MARKET_/EMBED_ALLOW_HOSTS）
 #
 # 入站不限制（Web 控制台 8088 仍需访问）。
 # 需要容器 capability: NET_ADMIN。
@@ -99,7 +100,17 @@ allow_now() {
 # 5. 额外白名单（可选，格式 "host:port host2:port"）
 # 内置市场必需域名，避免旧容器未更新 EXTRA_ALLOW_HOSTS 时重启后 CDN 白名单退化。
 MARKET_ALLOW_HOSTS="api.skillhub.cn:443 skillhub.cn:443 www.skillhub.cn:443 cos.accelerate.myqcloud.com:443 octop.cloud:443 download.octop.cloud:443"
-allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS}")
+
+# ONNX embedding 模型下载源。
+# onnx_download.py 会**竞速** COS / huggingface.co / hf-mirror.com 三个源，任一成功即可。
+# 三个源全被拦时，容器报 "All embedding download sources failed: cos: ... Connection
+# refused; hf: ...; hf-mirror: ..."——该 Errno 111 由本脚本末尾的
+# REJECT --reject-with icmp-port-unreachable 产生，**并非外网故障**，排查方向常被带偏。
+# COS 桶域名固定、无 CDN 跳转，是最稳的主路径；HF 两源会把权重文件(.onnx)重定向到
+# LFS CDN，因此对应 CDN 域名需一并放行，否则探测通过但下载中途失败。
+EMBED_ALLOW_HOSTS="octop-1258344699.cos.ap-guangzhou.myqcloud.com:443 huggingface.co:443 hf-mirror.com:443 cdn-lfs.huggingface.co:443 cdn-lfs-us-1.hf.co:443 cas-bridge.xethub.hf.co:443 cdn-lfs.hf-mirror.com:443"
+
+allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS}")
 
 # 6. 拒绝其他所有出站
 iptables -A OCTOP_FW -j REJECT --reject-with icmp-port-unreachable
@@ -114,7 +125,7 @@ if [[ "$REFRESH_INTERVAL" =~ ^[0-9]+$ ]] && [ "$REFRESH_INTERVAL" -gt 0 ]; then
     (
         while true; do
             sleep "$REFRESH_INTERVAL"
-            allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS}") 2>/dev/null || true
+            allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS}") 2>/dev/null || true
         done
     ) >/dev/null 2>&1 &
     log "已启动白名单动态刷新（每 ${REFRESH_INTERVAL}s）"
