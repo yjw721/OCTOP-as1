@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -229,7 +230,10 @@ describe("minimal expert conversation catalog", () => {
     });
 
     renderNav();
-    const shared = (await screen.findByText("共享专家")).closest("section")!;
+    // This fork renders the expert name once per session row inside the
+    // recent/grouped buckets, so the expert label alone is not unique.
+    // Anchor the section on the working session row instead.
+    const shared = (await screen.findByText("shared 会话 1")).closest("section")!;
     await within(shared).findByLabelText("chat.sessionWorking");
     const callsBefore = list.mock.calls.length;
 

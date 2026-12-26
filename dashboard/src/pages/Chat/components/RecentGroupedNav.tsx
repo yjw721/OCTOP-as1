@@ -214,6 +214,13 @@ const SessionRow = memo(function SessionRow({
       ) : (
         <>
           <span className={styles.sessionRowTitleGroup}>
+            {session.lastTurn &&
+              !session.turnActive &&
+              ["failed", "limit_reached"].includes(session.lastTurn.status) && (
+                <span className={styles.turnResult}>
+                  {t("chat.turn." + session.lastTurn.status)}
+                </span>
+              )}
             <span className={styles.sessionRowTitle}>{session.name}</span>
             <SessionShareMark
               contributed={session.contributed}
