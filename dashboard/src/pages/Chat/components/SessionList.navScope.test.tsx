@@ -162,13 +162,20 @@ describe("Chat nav recent / grouped views", () => {
     expect(screen.getByText("资产准则检索")).toBeInTheDocument();
   });
 
-  it("opens create drawers from the new dropdown", async () => {
+  it("opens create drawers from the nav overflow menu", async () => {
     const user = userEvent.setup();
     renderList();
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "更多操作" }));
     expect(await screen.findByText("创建专家")).toBeInTheDocument();
     expect(screen.getByText("创建团队")).toBeInTheDocument();
     expect(screen.getByText("添加云端")).toBeInTheDocument();
+  });
+
+  it("exposes a new-conversation primary action", () => {
+    renderList();
+    expect(
+      screen.getByRole("button", { name: "新建对话" }),
+    ).toBeInTheDocument();
   });
 
   it("renders both views in the minimal nav too", () => {
@@ -192,7 +199,12 @@ describe("Chat nav recent / grouped views", () => {
     expect(screen.getByRole("tab", { name: "最近" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "分组" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "新建" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "新建对话" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "更多操作" }),
+    ).toBeInTheDocument();
   });
 
   it("hides aborted label in session rows while keeping failed label", () => {

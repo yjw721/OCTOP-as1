@@ -76,6 +76,12 @@ export default function MinimalRecordsHost() {
     [navigate, setActiveAgent],
   );
 
+  // Nav primary action: a new conversation. Without an expert in context the
+  // chat landing page asks which expert to talk to.
+  const handleNewConversation = useCallback(() => {
+    navigate("/chat", { state: { newChat: true } });
+  }, [navigate]);
+
   const handleDeleteActive = useCallback(
     async (sessionId: string, compact: boolean) => {
       if (!resolvedAgentId || !sessionId) return false;
@@ -144,6 +150,7 @@ export default function MinimalRecordsHost() {
         onSelect={handleSelect}
         onAgentSelect={handleAgentSelect}
         onNewChat={handleNewChat}
+        onNewConversation={handleNewConversation}
         onDeleteActive={handleDeleteActive}
         onRenameActive={handleRenameActive}
         onPinActive={handlePinActive}

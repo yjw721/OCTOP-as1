@@ -187,6 +187,10 @@
     }
   }
 
+  .navPrimaryRow {
+    margin: 0 4px 8px;
+  }
+
   .sessionSearchInput {
     height: 30px;
     border-radius: 8px;
@@ -1318,11 +1322,139 @@
   min-height: 0;
 }
 
+/* Primary action row: one highlighted action + quiet secondary controls. */
+.navPrimaryRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin: 0 12px 10px 0;
+}
+
+.navPrimaryAction {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.08));
+  border-radius: 8px;
+  background: var(--fn-bg-secondary, rgba(0, 0, 0, 0.04));
+  color: var(--fn-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    border-color: var(--fn-color-brand);
+    color: var(--fn-color-brand);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 1px;
+  }
+}
+
+.navMoreButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.08));
+  border-radius: 8px;
+  background: var(--fn-bg-secondary, rgba(0, 0, 0, 0.04));
+  color: var(--fn-text-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    border-color: var(--fn-color-brand);
+    color: var(--fn-color-brand);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 1px;
+  }
+}
+
 .navGroupManageRow {
   display: flex;
   align-items: center;
-  margin: 0 12px 8px 0;
+  margin: 0 12px 6px 0;
   flex-shrink: 0;
+}
+
+.navGroupAddButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+
+  &:hover {
+    color: var(--fn-color-brand);
+    background: var(--fn-bg-secondary, rgba(0, 0, 0, 0.04));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 1px;
+  }
+}
+
+.navGroupHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.navGroupMore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  margin-right: 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease;
+
+  &:hover {
+    background: var(--fn-bg-secondary, rgba(0, 0, 0, 0.04));
+    color: var(--fn-text-secondary);
+  }
+
+  &:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--fn-color-brand);
+  }
+}
+
+.navGroupHeaderRow:hover .navGroupMore,
+.navGroupMore:focus-visible {
+  opacity: 1;
 }
 
 .navBucket {
@@ -1347,7 +1479,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   padding: 6px 12px 4px;
   border: none;
   background: transparent;

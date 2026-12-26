@@ -1089,6 +1089,19 @@ function ChatPageInner() {
     startNewChat();
   }, [clearQueued, startNewChat]);
 
+  // Nav primary action ("new conversation"). It reuses the active expert when
+  // one is resolved so the new chat lands straight in that expert's empty
+  // composer; with no expert in context the chat landing page asks which one
+  // to talk to. Both paths clear any queued drafts first.
+  const handleNewConversation = useCallback(() => {
+    clearQueued();
+    if (resolvedAgentId) {
+      handleNewChatWithAgent(resolvedAgentId);
+      return;
+    }
+    navigate("/chat");
+  }, [clearQueued, handleNewChatWithAgent, navigate, resolvedAgentId]);
+
   useEffect(() => {
     return chatStore.onSlashAction((ev) => {
       if (ev.action === "switch_agent" && ev.agent_id) {
@@ -1466,6 +1479,7 @@ function ChatPageInner() {
         clearQueued();
         handleNewChatWithAgent(agentId);
       }}
+      onNewConversation={handleNewConversation}
       onDeleteSession={handleDeleteSession}
       onRenameSession={renameSession}
       onPinSession={pinSession}

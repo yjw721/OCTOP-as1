@@ -13,6 +13,10 @@ const SORT_LABELS: Record<ExpertSortMode, { key: string; fallback: string }> = {
 
 const SORT_ORDER: readonly ExpertSortMode[] = ["recent", "newest", "oldest"];
 
+/** Shared so the nav "more" menu can offer the same order options. */
+export const EXPERT_SORT_LABELS = SORT_LABELS;
+export const EXPERT_SORT_ORDER = SORT_ORDER;
+
 /** Sidebar control for expert order. Pins stay above every mode. */
 export default function ExpertSortMenu({
   mode,

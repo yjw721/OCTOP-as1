@@ -7,7 +7,9 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
+  FolderInput,
   FolderOpen,
+  FolderPlus,
   GitFork,
   Link2,
   MoreHorizontal,
@@ -63,6 +65,14 @@ interface SessionActions {
   onContribute: (agentId: string, id: string, contributed: boolean) => void;
   activeForkDisabled?: boolean;
   activeForkDisabledHint?: string;
+  /** Conversation groups offered by the "move to group" submenu. */
+  groups?: { id: string; name: string }[];
+  /** Move a conversation into a group (``null`` = ungrouped). */
+  onMoveToGroup?: (
+    agentId: string,
+    id: string,
+    targetProjectId: string | null,
+  ) => void | Promise<void>;
 }
 
 const SessionRow = memo(function SessionRow({
@@ -92,6 +102,7 @@ const SessionRow = memo(function SessionRow({
   }, [editValue, session.name, session.id, actions, agent.agent_id]);
 
   const owned = session.owned !== false;
+  const groups = actions.groups ?? [];
   const forkDisabled = !session.hasActivity;
   const forkHint = forkDisabled ? t("chat.forkNoAssistant") : undefined;
   const workStatus: SessionWorkStatus = resolveSessionWorkStatus(
@@ -149,6 +160,44 @@ const SessionRow = memo(function SessionRow({
             domEvent.stopPropagation();
             setIsEditing(true);
           },
+        },
+        {
+          key: "move",
+          label: t("chat.sessionMoveToGroup", "移动到分组"),
+          icon: <FolderInput size={14} />,
+          children: [
+            ...groups.map((group) => ({
+              key: `move-to-${group.id}`,
+              label: group.name,
+              disabled: session.projectId === group.id,
+              onClick: ({
+                domEvent,
+              }: {
+                domEvent: { stopPropagation(): void };
+              }) => {
+                domEvent.stopPropagation();
+                void actions.onMoveToGroup?.(
+                  agent.agent_id,
+                  session.id,
+                  group.id,
+                );
+              },
+            })),
+            ...(groups.length > 0 ? [{ type: "divider" as const }] : []),
+            {
+              key: "move-to-ungrouped",
+              label: t("chat.projectUngrouped", "未分组"),
+              disabled: !session.projectId,
+              onClick: ({
+                domEvent,
+              }: {
+                domEvent: { stopPropagation(): void };
+              }) => {
+                domEvent.stopPropagation();
+                void actions.onMoveToGroup?.(agent.agent_id, session.id, null);
+              },
+            },
+          ],
         },
         {
           key: "delete",
@@ -293,6 +342,8 @@ interface RecentGroupedNavProps extends SessionActions {
   hasChattableAgents?: boolean;
   unreadyExperts?: number;
   onCreateExpert?: () => void;
+  /** Create a new conversation group (the "+" next to the view tabs). */
+  onCreateGroup?: () => void;
 }
 
 const BUCKET_ORDER: readonly RecentBucketId[] = [
@@ -391,12 +442,15 @@ export default function RecentGroupedNav({
       label: string;
       icon: "folder" | "plain";
       entries: NavSessionEntry[];
+      /** Present for real groups; absent for the ungrouped bucket. */
+      project?: ChatProject;
     };
     const sections: Section[] = projects.map((project) => ({
       id: project.project_id,
       label: project.name,
       icon: "folder",
       entries: byProject.get(project.project_id) ?? [],
+      project,
     }));
     sections.push({
       id: "__ungrouped__",
@@ -478,6 +532,114 @@ export default function RecentGroupedNav({
     return items;
   }, [projects, t]);
 
+  /** Move a conversation between groups (or back to the ungrouped bucket). */
+  const moveToGroup = useCallback(
+    async (
+      _agentId: string,
+      sessionId: string,
+      targetProjectId: string | null,
+    ) => {
+      const current =
+        entries.find((entry) => entry.session.id === sessionId)?.session
+          .projectId ?? null;
+      if (current === targetProjectId) return;
+      try {
+        if (current) {
+          await chatProjectApi.unassignThread(current, sessionId);
+        }
+        if (targetProjectId) {
+          await chatProjectApi.assignThread(targetProjectId, sessionId);
+        }
+        antMessage.success(t("chat.sessionMoved", "会话已移动"));
+        onProjectsChanged?.();
+        void onRefreshSessions?.();
+      } catch (error) {
+        antMessage.error(
+          apiErrorMessage(error, t("chat.sessionMoveFailed", "移动会话失败"), t),
+        );
+      }
+    },
+    [entries, onProjectsChanged, onRefreshSessions, t],
+  );
+
+  /** Delete a group; its conversations fall back to the ungrouped bucket. */
+  const deleteGroup = useCallback(
+    (project: ChatProject) => {
+      Modal.confirm({
+        title: t("chat.projectDeleteTitle", "删除项目分组？"),
+        content: t(
+          "chat.projectDeleteHint",
+          "组内对话将被移到「未分组」，不会被删除。",
+        ),
+        okText: t("common.confirm", "确认"),
+        okButtonProps: { danger: true },
+        cancelText: t("common.cancel", "取消"),
+        onOk: async () => {
+          try {
+            const result = await chatProjectApi.remove(project.project_id);
+            antMessage.success(
+              t(
+                "chat.projectDeleted",
+                "分组已删除，{{count}} 条对话已移到未分组",
+                { count: result?.unlinked_threads ?? 0 },
+              ),
+            );
+            onProjectsChanged?.();
+            void onRefreshSessions?.();
+          } catch (error) {
+            antMessage.error(
+              apiErrorMessage(
+                error,
+                t("chat.projectDeleteFailed", "删除分组失败"),
+                t,
+              ),
+            );
+            throw error;
+          }
+        },
+      });
+    },
+    [onProjectsChanged, onRefreshSessions, t],
+  );
+
+  /** Per-group overflow menu: rename and delete. */
+  const groupMenu = useCallback(
+    (project: ChatProject): MenuProps["items"] => [
+      {
+        key: "rename",
+        label: t("chat.projectRename", "重命名"),
+        icon: <Pencil size={14} />,
+        onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
+          domEvent.stopPropagation();
+          setEditor({ mode: "rename", project });
+          setDraftName(project.name);
+        },
+      },
+      {
+        key: "delete",
+        label: t("chat.projectDelete", "删除"),
+        icon: <Trash2 size={14} />,
+        danger: true,
+        onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
+          domEvent.stopPropagation();
+          deleteGroup(project);
+        },
+      },
+    ],
+    [deleteGroup, t],
+  );
+
+  // Group-aware row actions: the "move to group" submenu is fed from the
+  // groups this user owns, and moving goes through the project API.
+  const sessionActions: SessionActions = {
+    ...actions,
+    groups: projects.map((project) => ({
+      id: project.project_id,
+      name: project.name,
+    })),
+    onMoveToGroup: moveToGroup,
+  };
+
   const empty = useMemo(() => {
     if (actions.searchQuery.trim()) {
       return (
@@ -535,9 +697,13 @@ export default function RecentGroupedNav({
       {view === "grouped" ? (
         <div className={styles.navGroupManageRow}>
           <Dropdown menu={{ items: projectMenu }} trigger={["click"]} placement="bottomLeft">
-            <button type="button" className={styles.sessionScopeCreate}>
-              <Plus size={14} strokeWidth={2} aria-hidden />
-              {t("chat.navManageGroups", "管理分组")}
+            <button
+              type="button"
+              className={styles.navGroupAddButton}
+              aria-label={t("chat.projectCreate", "新建分组")}
+            >
+              <FolderPlus size={13} strokeWidth={2} aria-hidden />
+              <span>{t("chat.projectCreate", "新建分组")}</span>
             </button>
           </Dropdown>
         </div>
@@ -554,7 +720,7 @@ export default function RecentGroupedNav({
                     <SessionRow
                       key={`${entry.agent.agent_id}:${entry.session.id}`}
                       entry={entry}
-                      actions={actions}
+                      actions={sessionActions}
                     />
                   ))}
                 </section>
@@ -564,39 +730,57 @@ export default function RecentGroupedNav({
         <div className={styles.sessionItems}>
           {filtered.length === 0
             ? empty
-            : groupedBuckets.map((section) => {
+            :             groupedBuckets.map((section) => {
             const collapsed = collapsedGroups.has(section.id);
             return (
               <section key={section.id} className={styles.navBucket}>
-                <button
-                  type="button"
-                  className={styles.navGroupHeader}
-                  aria-expanded={!collapsed}
-                  onClick={() => toggleGroup(section.id)}
-                >
-                  <span className={styles.navBucketLabel}>
-                    {section.icon === "folder" ? (
-                      collapsed ? (
-                        <Folder size={13} aria-hidden />
-                      ) : (
-                        <FolderOpen size={13} aria-hidden />
-                      )
-                    ) : null}
-                    {section.label}
-                    <span className={styles.projectCount}>{section.entries.length}</span>
-                  </span>
-                  {collapsed ? (
-                    <ChevronRight size={13} aria-hidden />
-                  ) : (
-                    <ChevronDown size={13} aria-hidden />
-                  )}
-                </button>
+                <div className={styles.navGroupHeaderRow}>
+                  <button
+                    type="button"
+                    className={styles.navGroupHeader}
+                    aria-expanded={!collapsed}
+                    onClick={() => toggleGroup(section.id)}
+                  >
+                    <span className={styles.navBucketLabel}>
+                      {section.icon === "folder" ? (
+                        collapsed ? (
+                          <Folder size={13} aria-hidden />
+                        ) : (
+                          <FolderOpen size={13} aria-hidden />
+                        )
+                      ) : null}
+                      {section.label}
+                      <span className={styles.projectCount}>{section.entries.length}</span>
+                    </span>
+                    {collapsed ? (
+                      <ChevronRight size={13} aria-hidden />
+                    ) : (
+                      <ChevronDown size={13} aria-hidden />
+                    )}
+                  </button>
+                  {section.project ? (
+                    <Dropdown
+                      menu={{ items: groupMenu(section.project) }}
+                      trigger={["click"]}
+                      placement="bottomRight"
+                    >
+                      <button
+                        type="button"
+                        className={styles.navGroupMore}
+                        aria-label={t("chat.projectManage", "管理分组")}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <MoreHorizontal size={14} aria-hidden />
+                      </button>
+                    </Dropdown>
+                  ) : null}
+                </div>
                 {!collapsed
                   ? section.entries.map((entry) => (
                       <SessionRow
                         key={`${entry.agent.agent_id}:${entry.session.id}`}
                         entry={entry}
-                        actions={actions}
+                        actions={sessionActions}
                       />
                     ))
                   : null}

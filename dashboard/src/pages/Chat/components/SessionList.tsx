@@ -13,15 +13,16 @@ import { useNavigate } from "react-router-dom";
 import { Dropdown } from "antd";
 import type { MenuProps } from "antd";
 import {
+  ArrowUpDown,
   GitFork,
   Link2,
   MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
-  Plus,
   Search,
   Share2,
+  SquarePen,
   Trash2,
 } from "lucide-react";
 import cx from "classnames";
@@ -70,7 +71,7 @@ import RecentGroupedNav, { type NavSessionEntry } from "./RecentGroupedNav";
 import { useChatNavView } from "../hooks/useChatNavView";
 import { useChatProjects } from "../hooks/useChatProjects";
 import { ChatNavDrawerHost, useChatNavDrawers } from "./useChatNavDrawers";
-import ExpertSortMenu from "./ExpertSortMenu";
+import { EXPERT_SORT_LABELS, EXPERT_SORT_ORDER } from "./ExpertSortMenu";
 import SessionRefreshButton from "./SessionRefreshButton";
 import AgentUnreadBadge from "./AgentUnreadBadge";
 import ExpertNameLabel from "./ExpertNameLabel";
@@ -634,6 +635,12 @@ interface SessionListProps {
   onSelect: (sessionId: string, agentId: string) => void;
   onAgentSelect: (agentId: string) => void;
   onNewChat: (agentId: string) => void;
+  /**
+   * Start a new conversation from the nav's primary action. The host owns the
+   * routing (it knows whether an expert is active); when omitted the nav
+   * falls back to the active expert or the chat landing page.
+   */
+  onNewConversation?: () => void;
   onDelete: (
     id: string,
     compact: boolean,
@@ -660,6 +667,7 @@ export default function SessionList({
   onSelect,
   onAgentSelect,
   onNewChat,
+  onNewConversation,
   onDelete,
   onRename,
   onPin,
@@ -813,6 +821,43 @@ export default function SessionList({
         },
       })),
     [navCreate, t],
+  );
+
+  // Primary nav action: start a brand-new conversation. It is deliberately
+  // separate from the expert/team creation menu so the two never blur.
+  const handleNewConversation = useCallback(() => {
+    if (onNewConversation) {
+      onNewConversation();
+      return;
+    }
+    if (activeAgentId) {
+      onNewChat(activeAgentId);
+      return;
+    }
+    navigate("/chat");
+  }, [activeAgentId, navigate, onNewChat, onNewConversation]);
+
+  // Everything secondary collapses into one overflow menu so the rail keeps a
+  // single visual hierarchy: search -> primary action -> view switch.
+  const moreMenu = useMemo<MenuProps["items"]>(
+    () => [
+      ...(createMenu ?? []),
+      { type: "divider" },
+      {
+        key: "sort",
+        label: t("chat.navSortBy", "排序方式"),
+        icon: <ArrowUpDown size={14} />,
+        children: EXPERT_SORT_ORDER.map((value) => ({
+          key: value,
+          label: t(
+            EXPERT_SORT_LABELS[value].key,
+            EXPERT_SORT_LABELS[value].fallback,
+          ),
+          onClick: () => setSortMode(value),
+        })),
+      },
+    ],
+    [createMenu, t],
   );
 
   const deleteOther = useCallback(
@@ -994,6 +1039,37 @@ export default function SessionList({
         </div>
       ) : null}
 
+      <div className={styles.navPrimaryRow}>
+        <button
+          type="button"
+          className={styles.navPrimaryAction}
+          onClick={handleNewConversation}
+        >
+          <SquarePen size={14} strokeWidth={2} aria-hidden />
+          <span>{t("chat.navNewConversation", "新建对话")}</span>
+        </button>
+        <SessionRefreshButton
+          busy={refreshingSessions}
+          onClick={() => void refreshSessions()}
+        />
+        <Dropdown
+          menu={{ items: moreMenu }}
+          trigger={["click"]}
+          placement="bottomRight"
+        >
+          <button
+            type="button"
+            className={styles.navMoreButton}
+            aria-label={t("chat.navMoreActions", "更多操作")}
+          >
+            <MoreHorizontal size={15} aria-hidden />
+          </button>
+        </Dropdown>
+      </div>
+      <div className={styles.sessionScopeRow}>
+        <ChatNavViewTabs value={navView} onChange={setNavView} />
+      </div>
+
       {navView === "recent" || navView === "grouped" ? null : (
       <ProjectGroupBar
         value={projectFilter}
@@ -1023,23 +1099,6 @@ export default function SessionList({
         }}
       />
       )}
-
-      <div className={styles.sessionScopeRow}>
-        <ChatNavViewTabs value={navView} onChange={setNavView} />
-      </div>
-      <div className={styles.sessionCreateRow}>
-        <Dropdown menu={{ items: createMenu }} trigger={["click"]} placement="bottomLeft">
-          <button type="button" className={styles.sessionScopeCreate}>
-            <Plus size={14} strokeWidth={2} aria-hidden />
-            {t("chat.navCreateNew", "新建")}
-          </button>
-        </Dropdown>
-        <SessionRefreshButton
-          busy={refreshingSessions}
-          onClick={() => void refreshSessions()}
-        />
-        <ExpertSortMenu mode={sortMode} onChange={setSortMode} />
-      </div>
       <ChatNavDrawerHost scope={navCreate.scope} onClose={navCreate.close} />
 
       {navView === "recent" || navView === "grouped" ? (
