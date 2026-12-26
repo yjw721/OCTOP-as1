@@ -9,11 +9,13 @@
 #   4. 已建立/相关连接（ESTABLISHED,RELATED）
 #   5. EXTRA_ALLOW_HOSTS 中的 host:port（全部 A 记录，并定时刷新）
 #   6. 内置市场域名 + ONNX embedding 模型下载源（见 MARKET_/EMBED_ALLOW_HOSTS）
+#   7. PyPI 更新源 + 工作台内置浏览器常用站点（见 PYPI_/BROWSER_ALLOW_HOSTS）
 #
 # 入站不限制（Web 控制台 8088 仍需访问）。
 # 需要容器 capability: NET_ADMIN。
 # 通过 ALLOW_EXTERNAL=1 可临时放行全部出站（调试用，生产勿开）。
 # 通过 EXTRA_ALLOW_HOSTS="host1:port host2:port" 追加白名单。
+# 通过 BROWSER_ALLOW_HOSTS="host1:port ..." 覆盖内置浏览器白名单。
 #
 # 注意：CDN / 云解析经常返回多个 IP 且会轮换（如 SkillHub 下载跳转到
 # *.cos.accelerate.myqcloud.com，octop.cloud 的 EO 节点），因此这里解析
@@ -110,7 +112,25 @@ MARKET_ALLOW_HOSTS="api.skillhub.cn:443 skillhub.cn:443 www.skillhub.cn:443 cos.
 # LFS CDN，因此对应 CDN 域名需一并放行，否则探测通过但下载中途失败。
 EMBED_ALLOW_HOSTS="octop-1258344699.cos.ap-guangzhou.myqcloud.com:443 huggingface.co:443 hf-mirror.com:443 cdn-lfs.huggingface.co:443 cdn-lfs-us-1.hf.co:443 cas-bridge.xethub.hf.co:443 cdn-lfs.hf-mirror.com:443"
 
-allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS}")
+# PyPI 与自更新相关源。
+# self_update.py 会并行探测多个镜像：
+#   - https://pypi.org/pypi/<pkg>/json   ← 版本查询主路径，必须放行 pypi.org
+#   - https://pypi.org/simple            ← 官方 index
+#   - https://mirrors.cloud.tencent.com/pypi/simple ← 国内镜像，wheel 与 index 同域
+#   - (阿里/清华/USTC 镜像默认不放行，探测失败会被跳过，不影响升级)
+# 缺失时前端「应用更新」页报 "无法连接 PyPI，请检查网络后重试"，
+# 且 CLI 的 octop update 同样失败。files.pythonhosted.org 是 pypi.org 的
+# wheel CDN，需一并放行。
+PYPI_ALLOW_HOSTS="pypi.org:443 files.pythonhosted.org:443 mirrors.cloud.tencent.com:443"
+
+# 工作台内置浏览器（工作台 → 浏览器）需要访问的目标站点。
+# 默认放行一批常用国内站点；用 BROWSER_ALLOW_HOSTS 环境变量可整体覆盖。
+# 需要访问新站点时把该域名追加进来，例如：
+#   BROWSER_ALLOW_HOSTS="cloud.tencent.com:443 www.baidu.com:443"
+BROWSER_ALLOW_HOSTS_DEFAULT="cloud.tencent.com:443 console.cloud.tencent.com:443 qcloud.com:443"
+BROWSER_ALLOW_HOSTS="${BROWSER_ALLOW_HOSTS:-$BROWSER_ALLOW_HOSTS_DEFAULT}"
+
+allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS} ${PYPI_ALLOW_HOSTS} ${BROWSER_ALLOW_HOSTS}")
 
 # 6. 拒绝其他所有出站
 iptables -A OCTOP_FW -j REJECT --reject-with icmp-port-unreachable
@@ -125,7 +145,7 @@ if [[ "$REFRESH_INTERVAL" =~ ^[0-9]+$ ]] && [ "$REFRESH_INTERVAL" -gt 0 ]; then
     (
         while true; do
             sleep "$REFRESH_INTERVAL"
-            allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS}") 2>/dev/null || true
+            allow_now < <(resolve_allow_specs "${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS} ${PYPI_ALLOW_HOSTS} ${BROWSER_ALLOW_HOSTS}") 2>/dev/null || true
         done
     ) >/dev/null 2>&1 &
     log "已启动白名单动态刷新（每 ${REFRESH_INTERVAL}s）"

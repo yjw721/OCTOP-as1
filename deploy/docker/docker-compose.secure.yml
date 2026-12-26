@@ -18,6 +18,12 @@
 # ... Connection refused (Errno 111)"，该报错实为本机出网策略拦截，非外网故障。
 # 入站不限制（Web 控制台 8088 正常访问）
 # 调试放行全部出站：ALLOW_EXTERNAL=1 docker compose ... up -d
+#
+# PyPI / 自更新源（pypi.org、files.pythonhosted.org、mirrors.cloud.tencent.com）
+# 与内置浏览器常用站点（cloud.tencent.com 等）由 firewall-init.sh 的
+# PYPI_ALLOW_HOSTS / BROWSER_ALLOW_HOSTS 内置放行，不受 EXTRA_ALLOW_HOSTS 影响——
+# 缺失时「应用更新」页会报 "无法连接 PyPI"，内置浏览器访问外部站点会报
+# ERR_CONNECTION_REFUSED（同样由防火墙末尾的 REJECT 产生，并非外网故障）。
 # =============================================================================
 services:
   octop:
@@ -50,6 +56,9 @@ services:
       - OLLAMA_PORT=${OLLAMA_PORT:-11434}
       - EXTRA_ALLOW_HOSTS=${EXTRA_ALLOW_HOSTS:-octop.cloud:443 download.octop.cloud:443 api.skillhub.cn:443 skillhub.cn:443 www.skillhub.cn:443 cos.accelerate.myqcloud.com:443 octop-1258344699.cos.ap-guangzhou.myqcloud.com:443 huggingface.co:443 hf-mirror.com:443 cdn-lfs.huggingface.co:443 cdn-lfs-us-1.hf.co:443 cas-bridge.xethub.hf.co:443 cdn-lfs.hf-mirror.com:443}
       - ALLOW_EXTERNAL=${ALLOW_EXTERNAL:-0}
+      # 工作台内置浏览器可访问的站点（覆盖 firewall-init.sh 的内置默认）。
+      # 需要访问新站点时在此追加 "host:port"，例如 "www.baidu.com:443"。
+      - BROWSER_ALLOW_HOSTS=${BROWSER_ALLOW_HOSTS:-cloud.tencent.com:443 console.cloud.tencent.com:443 qcloud.com:443}
       # Ollama SDK 探测地址（宿主机 Ollama，与推理端点一致）
       - OLLAMA_HOST=http://host.docker.internal:11434
       # AssetReview 扩展：持久化到挂载卷，容器重建不丢业务数据
