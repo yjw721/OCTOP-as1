@@ -33,6 +33,16 @@
 # 需要追加自建/私有部署的模型端点时，用 EXTRA_ALLOW_HOSTS 补 host:port 即可；
 # 需要**替换**（而非追加）内置模型/渠道名单时，设置 MODEL_ALLOW_HOSTS /
 # CHANNEL_ALLOW_HOSTS（传空字符串则清空该组）。
+#
+# 微信渠道需要 7 个域名同时放行，缺一即失败：
+#   ilinkai.weixin.qq.com / novac2c.cdn.weixin.qq.com / liteapp.weixin.qq.com
+#   / work.weixin.qq.com / api.weixin.qq.com / qyapi.weixin.qq.com / weixin.qq.com
+# 其中 ilinkai.weixin.qq.com 是「新建通道 → 微信」二维码登录的取码地址，
+# 缺失时报 "Failed to fetch WeChat QR code: All connection attempts failed"。
+#
+# 容器启动时 firewall-init.sh 会对上述关键域名做一次真实 TCP 握手自检，
+# 结果打印在容器日志的「关键域名连通性自检」一节里 —— 出现 FAIL 即说明
+# 该域名未放行（多为名单遗漏或端口写错），无需再手工二分排查。
 # =============================================================================
 services:
   octop:

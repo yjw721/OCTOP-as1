@@ -267,7 +267,19 @@ fi
 # ── 消息渠道服务端点（渠道管理的「测试连接」依赖） ────────────────────────
 # 覆盖常见 IM/云厂商渠道的 API 与回调域名。
 # 语义与 MODEL_ALLOW_HOSTS 一致（__default__ / 空 / 非空 三态）。
-CHANNEL_ALLOW_HOSTS_DEFAULT="open.feishu.cn:443 open.larksuite.com:443 api.dingtalk.com:443 api.telegram.org:443 discord.com:443 api.discord.com:413 qyapi.weixin.qq.com:443 api.weixin.qq.com:413 weixin.qq.com:443 api.slack.com:443 slack.com:443 aegis.tencentcloudapi.com:443 tcb-api.tencentcloudapi.com:443 sts.tencentcloudapi.com:443 cos.ap-guangzhou.myqcloud.com:443"
+#
+# 微信系需要 7 个域名，缺一不可：
+#   ilinkai.weixin.qq.com       —— iLink Bot 二维码登录/轮询/消息收发（核心）
+#   novac2c.cdn.weixin.qq.com   —— c2c 媒体（图片/文件）下载
+#   liteapp.weixin.qq.com       —— 二维码图片落地页
+#   work.weixin.qq.com          —— 企业微信 AI 机器人二维码绑定
+#   api.weixin.qq.com           —— 微信开放平台（公众号 / 客服消息）
+#   qyapi.weixin.qq.com         —— 企业微信 API
+#   weixin.qq.com               —— 微信主站
+# 少了 ilinkai.weixin.qq.com 时，「新建通道 → 微信」报
+# "Failed to fetch WeChat QR code: All connection attempts failed"，
+# 少了 work.weixin.qq.com 时企业微信二维码绑定同样失败。
+CHANNEL_ALLOW_HOSTS_DEFAULT="open.feishu.cn:443 open.larksuite.com:443 api.dingtalk.com:443 api.telegram.org:443 discord.com:443 api.discord.com:443 qyapi.weixin.qq.com:443 api.weixin.qq.com:443 weixin.qq.com:443 ilinkai.weixin.qq.com:443 novac2c.cdn.weixin.qq.com:443 liteapp.weixin.qq.com:443 work.weixin.qq.com:443 api.slack.com:443 slack.com:443 aegis.tencentcloudapi.com:443 tcb-api.tencentcloudapi.com:443 sts.tencentcloudapi.com:443 cos.ap-guangzhou.myqcloud.com:443"
 if [ "${CHANNEL_ALLOW_HOSTS-__default__}" = "__default__" ]; then
     CHANNEL_ALLOW_HOSTS="$CHANNEL_ALLOW_HOSTS_DEFAULT"
 fi
@@ -313,6 +325,37 @@ log "出站白名单已启用：仅放行 loopback/DNS/Ollama(:${OLLAMA_PORT})/�
         log "提示：${missing} 条白名单暂未生效（IP 轮换竞态），60s 刷新循环会自动补齐"
     fi
 } 2>/dev/null || true
+
+# 自检 2：关键域名必须真的能出网。
+#
+# 上面的「解析/放行」自检只看白名单内部一致性，**查不出两类真实故障**：
+#   1. 端口写错（如 api.discord.com:413 —— 413 是 typo，本该是 443）：
+#      规则存在且与白名单一致，自检通过，但实际连的是 413 端口，
+#      对外表现为 "Connection refused (Errno 111)" / "Failed to fetch"。
+#   2. 域名整个漏了（如 ilinkai.weixin.qq.com 未列入渠道名单）：
+#      白名单里压根没有它，自检同样「通过」，但功能直接不可用。
+#
+# 所以这里对**关键域名**做一次真实的 TCP 握手探测 —— 只有握手成功才算放行。
+# 这类故障在日志里一眼可见，不再需要人工二分排查。
+CRITICAL_HOSTS="ilinkai.weixin.qq.com work.weixin.qq.com novac2c.cdn.weixin.qq.com api.weixin.qq.com qyapi.weixin.qq.com weixin.qq.com api.slack.com api.discord.com api.telegram.org open.feishu.cn api.dingtalk.com"
+probe_critical_hosts() {
+    command -v python3 >/dev/null 2>&1 || return 0
+    python3 - "$CRITICAL_HOSTS" <<'PY' 2>/dev/null || true
+import socket
+import sys
+
+for host in sys.argv[1].split():
+    ok = False
+    try:
+        with socket.create_connection((host, 443), timeout=6):
+            ok = True
+    except Exception:
+        ok = False
+    print(f"{'OK  ' if ok else 'FAIL'} {host}:443")
+PY
+}
+log "关键域名连通性自检（失败说明该域名未放行或端口写错）："
+probe_critical_hosts
 
 # 7. 动态刷新白名单 IP（CDN / EO 节点 DNS 轮换）
 REFRESH_INTERVAL="${FIREWALL_REFRESH_INTERVAL:-60}"
