@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { request } from "../../../api/request";
+import { ApiResponseError } from "../../../api/responseError";
 import type { HitlActionRequest } from "../../../api/types/hitl";
 
 export interface ThreadExecution {
@@ -31,7 +32,17 @@ export function useThreadExecution(
       return;
     }
     let cancelled = false;
+    let stopped = false;
+    let timer: number | null = null;
+    const stopPolling = () => {
+      stopped = true;
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
     const load = async () => {
+      if (stopped) return;
       try {
         const row = await request<ThreadExecution>(
           `/agents/${encodeURIComponent(agentId)}/threads/${encodeURIComponent(
@@ -39,17 +50,21 @@ export function useThreadExecution(
           )}/execution`,
         );
         if (!cancelled) setExecution(row);
-      } catch {
-        if (!cancelled) setExecution(IDLE);
+      } catch (err) {
+        if (cancelled) return;
+        // A 404 means the thread no longer exists (deleted or stale tab):
+        // keep polling it every 3s forever only produces endless 404s.
+        if (err instanceof ApiResponseError && err.status === 404) stopPolling();
+        setExecution(IDLE);
       }
     };
     void load();
-    const timer = window.setInterval(() => {
+    timer = window.setInterval(() => {
       void load();
     }, 3000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stopPolling();
     };
   }, [agentId, threadId]);
 

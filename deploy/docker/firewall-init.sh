@@ -429,7 +429,7 @@ log "出站白名单已启用：仅放行 loopback/DNS/Ollama(:${OLLAMA_PORT})/�
 # 这类故障在日志里一眼可见，不再需要人工二分排查。
 CRITICAL_HOSTS="ilinkai.weixin.qq.com work.weixin.qq.com novac2c.cdn.weixin.qq.com api.weixin.qq.com qyapi.weixin.qq.com weixin.qq.com api.slack.com api.discord.com api.telegram.org open.feishu.cn api.dingtalk.com"
 # 邮箱连接器走 993/587，必须单独探测（443 通不代表 IMAP/SMTP 通）
-CRITICAL_MAIL_ENDPOINTS="imap.163.com:993 smtp.163.com:587 imap.qq.com:993 smtp.qq.com:587 imap.qiye.aliyun.com:993 smtp.qiye.aliyun.com:587"
+CRITICAL_MAIL_ENDPOINTS="imap.163.com:993 smtp.163.com:465 smtp.163.com:587 imap.qq.com:993 smtp.qq.com:587 imap.qiye.aliyun.com:993 smtp.qiye.aliyun.com:587"
 probe_critical_hosts() {
     command -v python3 >/dev/null 2>&1 || return 0
     python3 - "$CRITICAL_HOSTS" "$CRITICAL_MAIL_ENDPOINTS" <<'PY' 2>/dev/null || true

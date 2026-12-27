@@ -12,10 +12,11 @@ _MAIL_PROVIDER_PRESETS: dict[str, MailServers] = {
 }
 
 # 163 / 126 / yeah 各用独立主机；混用会报 LOGIN 失败。
+# NetEase 的 587 入口可能直接断开而不返回 greeting；465 隐式 TLS 是可靠的提交端口。
 _NETEASE_DOMAIN_SERVERS: dict[str, MailServers] = {
-    "163.com": ("imap.163.com", 993, "smtp.163.com", 587),
-    "126.com": ("imap.126.com", 993, "smtp.126.com", 587),
-    "yeah.net": ("imap.yeah.net", 993, "smtp.yeah.net", 587),
+    "163.com": ("imap.163.com", 993, "smtp.163.com", 465),
+    "126.com": ("imap.126.com", 993, "smtp.126.com", 465),
+    "yeah.net": ("imap.yeah.net", 993, "smtp.yeah.net", 465),
 }
 _NETEASE_DEFAULT_SERVERS = _NETEASE_DOMAIN_SERVERS["163.com"]
 

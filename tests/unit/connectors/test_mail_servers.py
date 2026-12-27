@@ -37,6 +37,14 @@ def test_resolve_mail_servers(email: str, provider: str, imap_host: str, smtp_ho
     assert resolved[2] == smtp_host
 
 
+@pytest.mark.parametrize("domain", ["163.com", "126.com", "yeah.net"])
+def test_netease_smtp_defaults_to_implicit_tls_465(domain: str) -> None:
+    """NetEase 587 can close before greeting; 465 (SMTPS) is the reliable port."""
+    resolved = resolve_mail_servers({"email": f"user@{domain}", "password": "x"})
+    assert resolved[1] == 993
+    assert resolved[3] == 465
+
+
 def test_correct_netease_imap_host_fixes_legacy_163_for_126() -> None:
     assert correct_netease_imap_host("user@126.com", "imap.163.com") == "imap.126.com"
     assert correct_netease_imap_host("user@126.com", None) == "imap.126.com"

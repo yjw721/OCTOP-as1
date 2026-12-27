@@ -204,5 +204,10 @@ def test_critical_mail_endpoints_are_probed() -> None:
         r"^CRITICAL_MAIL_ENDPOINTS=\"([^\"]*)\"$", script, re.MULTILINE
     )
     assert probe, "CRITICAL_MAIL_ENDPOINTS is not defined"
-    for endpoint in ("imap.163.com:993", "smtp.163.com:587", "imap.qq.com:993"):
+    for endpoint in (
+        "imap.163.com:993",
+        "smtp.163.com:465",
+        "smtp.163.com:587",
+        "imap.qq.com:993",
+    ):
         assert endpoint in probe.group(1).split()

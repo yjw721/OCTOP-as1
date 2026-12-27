@@ -11,6 +11,7 @@ serializable``.
 from __future__ import annotations
 
 import json
+import smtplib
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -229,3 +230,176 @@ def test_safe_header_always_plain_str(field: str) -> None:
     msg = qq_mail._parse_message(raw)
     value = qq_mail._safe_header(msg, field)
     assert type(value) is str
+
+
+# ---------------------------------------------------------------------------
+# Non-ASCII search keywords (UnicodeEncodeError on imaplib's ASCII command)
+# ---------------------------------------------------------------------------
+
+
+def test_search_emails_chinese_keyword_filters_headers_without_unicode_crash() -> None:
+    """A Chinese keyword used to raise 'ascii' codec can't encode characters.
+
+    imaplib encodes UID SEARCH arguments as ASCII and NetEase rejects
+    CHARSET UTF-8, so non-ASCII keywords must be matched client-side against
+    the fetched headers instead of being sent to the server.
+    """
+    matched = (
+        "From: 杨建威 <yangjianwei@zxdhcpv.com>\r\n"
+        "Subject: 1 、评估报告-振声电石0402_脱敏.docx\r\n"
+        "Date: Sun, 27 Dec 2026 15:38:45 +0800\r\n"
+        "\r\n"
+        "body"
+    ).encode()
+    other = (
+        b"From: Alice <a@b.com>\r\n"
+        b"Subject: unrelated report\r\n"
+        b"\r\n"
+        b"body"
+    )
+    fake = _fake_imap_with_messages({b"1": other, b"2": matched})
+
+    with patch(
+        "octop.infra.connectors.gateway.adapters.qq_mail.imaplib.IMAP4_SSL",
+        return_value=fake,
+    ):
+        result = qq_mail.call_tool(_CREDS, "search_emails", {"query": "振声"})
+
+    rows = json.loads(result)
+    assert len(rows) == 1
+    assert rows[0]["uid"] == "2"
+    assert "振声" in rows[0]["subject"]
+    # Only the server-side criterion sent to IMAP must remain ASCII.
+    search_args = [c.args for c in fake.uid.call_args_list if c.args[0] == "search"]
+    assert search_args == [("search", "ALL")]
+
+
+def test_search_emails_chinese_keyword_returns_empty_when_no_match() -> None:
+    raw = b"From: Alice <a@b.com>\r\nSubject: test\r\n\r\nbody"
+    fake = _fake_imap_with_messages({b"1": raw})
+
+    with patch(
+        "octop.infra.connectors.gateway.adapters.qq_mail.imaplib.IMAP4_SSL",
+        return_value=fake,
+    ):
+        result = qq_mail.call_tool(_CREDS, "search_emails", {"query": "振声"})
+
+    assert json.loads(result) == []
+
+
+# ---------------------------------------------------------------------------
+# SMTP submission port / TLS mode fallback
+# ---------------------------------------------------------------------------
+
+
+def test_smtp_candidates_prefer_ssl_465_for_netease() -> None:
+    assert qq_mail._smtp_candidates({"email": "x@163.com"}) == [
+        ("smtp.163.com", 465, True),
+        ("smtp.163.com", 587, False),
+    ]
+    assert qq_mail._smtp_candidates({"email": "x@126.com"}) == [
+        ("smtp.126.com", 465, True),
+        ("smtp.126.com", 587, False),
+    ]
+    # Legacy stored smtp_port=587 must not fail first for NetEase.
+    assert qq_mail._smtp_candidates({"email": "x@163.com", "smtp_port": 587}) == [
+        ("smtp.163.com", 465, True),
+        ("smtp.163.com", 587, False),
+    ]
+
+
+def test_smtp_candidates_prefer_starttls_587_for_qq() -> None:
+    assert qq_mail._smtp_candidates({"email": "x@qq.com"}) == [
+        ("smtp.qq.com", 587, False),
+        ("smtp.qq.com", 465, True),
+    ]
+
+
+def test_send_email_falls_back_to_implicit_tls_after_disconnect() -> None:
+    """SMTPServerDisconnected on STARTTLS 587 must fall back to SMTPS 465."""
+    attempts: list[tuple[str, int, str]] = []
+
+    class FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: float | None = None) -> None:
+            attempts.append((host, port, "starttls"))
+            raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+
+    class FakeSMTPSSL:
+        def __init__(self, host: str, port: int, timeout: float | None = None) -> None:
+            attempts.append((host, port, "ssl"))
+
+        def __enter__(self) -> "FakeSMTPSSL":
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+        def login(self, user: str, password: str) -> None:
+            pass
+
+        def send_message(self, msg: Any) -> None:
+            pass
+
+    with (
+        patch(
+            "octop.infra.connectors.gateway.adapters.qq_mail.smtplib.SMTP",
+            FakeSMTP,
+        ),
+        patch(
+            "octop.infra.connectors.gateway.adapters.qq_mail.smtplib.SMTP_SSL",
+            FakeSMTPSSL,
+        ),
+    ):
+        result = json.loads(
+            qq_mail.call_tool(
+                _CREDS,
+                "send_email",
+                {"to": "dest@example.com", "subject": "s", "body": "b"},
+            )
+        )
+
+    assert result == {"ok": True, "to": "dest@example.com"}
+    assert attempts == [
+        ("smtp.qq.com", 587, "starttls"),
+        ("smtp.qq.com", 465, "ssl"),
+    ]
+
+
+def test_send_email_does_not_retry_after_auth_failure() -> None:
+    """Authentication errors are definitive and must not try another port."""
+    ssl_ctor = MagicMock()
+
+    class FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: float | None = None) -> None:
+            pass
+
+        def __enter__(self) -> "FakeSMTP":
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+        def starttls(self) -> None:
+            pass
+
+        def login(self, user: str, password: str) -> None:
+            raise smtplib.SMTPAuthenticationError(535, b"authentication failed")
+
+    with (
+        patch(
+            "octop.infra.connectors.gateway.adapters.qq_mail.smtplib.SMTP",
+            FakeSMTP,
+        ),
+        patch(
+            "octop.infra.connectors.gateway.adapters.qq_mail.smtplib.SMTP_SSL",
+            ssl_ctor,
+        ),
+        pytest.raises(smtplib.SMTPAuthenticationError),
+    ):
+        qq_mail.call_tool(
+            _CREDS,
+            "send_email",
+            {"to": "dest@example.com", "subject": "s", "body": "b"},
+        )
+
+    ssl_ctor.assert_not_called()
