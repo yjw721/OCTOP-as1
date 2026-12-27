@@ -565,6 +565,12 @@ export default function Sidebar({
   }, [isMinimal, selectMinimalPane]);
 
   const handleNavigate = (path: string) => {
+    // Minimal layout keeps a separate settings / records pane. Clicking "对话"
+    // opens the conversation list directly rather than requiring the ⇄ switch
+    // in the settings header — even when the URL is already on /chat/<thread>.
+    if (isMinimal && path === "/chat") {
+      selectMinimalPane("records", { expand: true });
+    }
     // When navigating to /chat, preserve the current chatId in the URL so the
     // Chat component is not remounted (key stays the same) and the user stays
     // on their most recent conversation instead of seeing a blank welcome screen.
