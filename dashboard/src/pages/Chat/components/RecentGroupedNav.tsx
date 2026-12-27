@@ -832,13 +832,24 @@ export default function RecentGroupedNav({
         });
       }
     }
-    // Empty groups are hidden in the normal view — they only take up space
-    // there. In batch mode they must stay visible though: an empty group is
-    // exactly the kind of object a user wants to rename or delete in bulk.
+    // Empty groups must stay visible: a group the user just created has no
+    // conversations yet, and hiding it makes "new group" look like it failed.
+    // The ungrouped bucket is always shown as the catch-all section.
     return sections.filter(
-      (s) => s.entries.length > 0 || s.id === "__ungrouped__" || batchMode,
+      (s) => s.entries.length > 0 || s.id === "__ungrouped__" || s.project,
     );
-  }, [batchMode, filtered, projects, t]);
+  }, [filtered, projects, t]);
+
+  // A group the user just created is empty by definition, so the grouped view
+  // must still list its header row. Otherwise the freshly created group never
+  // shows up and the action looks broken. The "no conversations" hint is kept
+  // alongside the group rows instead of replacing them.
+  const hasRealGroups = groupedBuckets.some((s) => s.project);
+  const showEmptyHint = filtered.length === 0 && !batchMode;
+  const showGroupRows =
+    filtered.length > 0 ||
+    batchMode ||
+    (hasRealGroups && actions.searchQuery.trim().length === 0);
 
   const saveEditor = useCallback(async () => {
     const name = draftName.trim();
@@ -1422,9 +1433,9 @@ export default function RecentGroupedNav({
         </div>
       ) : (
         <div className={styles.sessionItems}>
-          {filtered.length === 0 && !batchMode
-            ? empty
-            :            groupedBuckets.map((section) => {
+          {showEmptyHint ? empty : null}
+          {showGroupRows &&
+            groupedBuckets.map((section) => {
             const collapsed = collapsedGroups.has(section.id);
             const groupSelected = selection
               ? selection.selectedGroups.has(section.id)

@@ -144,7 +144,9 @@ describe("Recent grouped nav — group management", () => {
       row?.parentElement?.querySelector("button[aria-label='More']") as HTMLElement,
     );
     await user.click(await screen.findByText("移动到分组"));
-    await user.click(await screen.findByText("税务项目"));
+    // The group name also appears in the nav itself, so the menu entry has to
+    // be picked explicitly.
+    await user.click(await screen.findByRole("menuitem", { name: "税务项目" }));
     await waitFor(() => {
       expect(assign).toHaveBeenCalledWith("proj-b", "thread-2");
     });

@@ -273,21 +273,51 @@ describe("Recent grouped nav — batch management", () => {
 
   it("keeps empty groups visible so they can be selected in bulk", async () => {
     const user = userEvent.setup();
-    const remove = vi.spyOn(chatProjectApi, "remove").mockResolvedValue({
-      deleted: true,
-      project_id: "proj-b",
-      unlinked_threads: 0,
-    });
     renderNav();
-    // Outside batch mode an empty group is hidden.
-    expect(screen.queryByText("税务项目")).toBeNull();
+    // An empty group is visible in the normal view too — otherwise a freshly
+    // created group would look like it was never created.
+    expect(screen.getByText("税务项目")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /批量管理/ }));
-    // In batch mode it shows up, otherwise it could never be bulk-managed.
+    // In batch mode it stays visible, otherwise it could never be bulk-managed.
     expect(await screen.findByText("税务项目")).toBeInTheDocument();
     const checkboxes = screen.getAllByLabelText("选择分组");
     expect(checkboxes).toHaveLength(2);
     await user.click(checkboxes[1]);
     expect(screen.getByRole("button", { name: /分组\s*·\s*已选\s*1/ })).toBeInTheDocument();
+  });
+
+  it("shows a newly created group in the grouped view", async () => {
+    const user = userEvent.setup();
+    const created = vi.spyOn(chatProjectApi, "create").mockResolvedValue({
+      project_id: "proj-new",
+      name: "新项目组",
+      description: "",
+      color: "",
+      created_at: 0,
+      updated_at: 0,
+      thread_count: 0,
+    });
+    const onProjectsChanged = vi.fn();
+    renderNav({ onProjectsChanged });
+    // Open the project menu of the nav header and pick "new group".
+    await user.click(screen.getByRole("button", { name: /新建分组/ }));
+    await user.click(await screen.findByRole("menuitem", { name: /新建分组/ }));
+    await user.type(screen.getByPlaceholderText("输入分组名称"), "新项目组");
+    await user.click(screen.getByRole("button", { name: /确\s*认/ }));
+    await waitFor(() => {
+      expect(created).toHaveBeenCalledWith({ name: "新项目组" });
+    });
+    expect(onProjectsChanged).toHaveBeenCalled();
+  });
+
+  it("lists a group with no conversations even when nothing else exists", () => {
+    renderNav({
+      entries: [],
+      projects: [{ ...projectA, thread_count: 0 }],
+    });
+    // The group header survives the "no conversations" state.
+    expect(screen.getByText("资产评估项目")).toBeInTheDocument();
+    expect(screen.getByText("还没有对话，选择一个专家开始聊天。")).toBeInTheDocument();
   });
 
   it("clears the selection when batch mode is exited", async () => {
