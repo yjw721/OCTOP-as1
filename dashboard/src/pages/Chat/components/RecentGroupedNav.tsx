@@ -12,12 +12,14 @@ import {
   FolderPlus,
   GitFork,
   Link2,
+  ListChecks,
   MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 import cx from "classnames";
 import type { Session } from "../hooks/useSessions";
@@ -45,6 +47,30 @@ import styles from "../index.module.less";
 export interface NavSessionEntry {
   session: Session;
   agent: OctopAgent;
+}
+
+/**
+ * Stable identity of a conversation row. Thread ids are unique per user, but
+ * the agent id is kept in the key so a stale row from another expert can never
+ * be mistaken for the active one.
+ */
+export function sessionKey(agentId: string, threadId: string): string {
+  return `${agentId}\u0000${threadId}`;
+}
+
+/**
+ * Batch-selection state shared by the conversation rows and the group rows.
+ *
+ * Two independent sets are kept — one for conversations, one for groups — so
+ * a user can select a mix of both and still act on each kind separately.
+ */
+export interface BatchSelection {
+  /** Selected conversation keys (``agentId\u0000threadId``). */
+  selectedSessions: ReadonlySet<string>;
+  /** Selected group ids. */
+  selectedGroups: ReadonlySet<string>;
+  toggleSession: (key: string) => void;
+  toggleGroup: (projectId: string) => void;
 }
 
 interface SessionActions {
@@ -78,9 +104,12 @@ interface SessionActions {
 const SessionRow = memo(function SessionRow({
   entry,
   actions,
+  selection,
 }: {
   entry: NavSessionEntry;
   actions: SessionActions;
+  /** Present while the batch manager is active. */
+  selection?: BatchSelection;
 }) {
   const { t } = useTranslation();
   const { session, agent } = entry;
@@ -111,108 +140,131 @@ const SessionRow = memo(function SessionRow({
   );
   const isActive =
     session.id === actions.activeId && agent.agent_id === actions.activeAgentId;
+  const rowKey = sessionKey(agent.agent_id, session.id);
+  const selected = selection?.selectedSessions.has(rowKey) ?? false;
 
-  const menuItems: MenuProps["items"] = owned
-    ? [
-        ...(actions.onShare
-          ? [
-              {
-                key: "share",
-                label: t("chat.publicShare.action", "分享链接"),
-                icon: <Link2 size={14} />,
-                onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
+  const menuItems: MenuProps["items"] =
+    owned && !selection
+      ? [
+          ...(actions.onShare
+            ? [
+                {
+                  key: "share",
+                  label: t("chat.publicShare.action", "分享链接"),
+                  icon: <Link2 size={14} />,
+                  onClick: ({
+                    domEvent,
+                  }: {
+                    domEvent: { stopPropagation(): void };
+                  }) => {
+                    domEvent.stopPropagation();
+                    actions.onShare?.(agent.agent_id, session.id);
+                  },
+                },
+              ]
+            : []),
+          {
+            key: "pin",
+            label: session.pinned
+              ? t("chat.unpin", "取消置顶")
+              : t("chat.pin", "置顶"),
+            icon: session.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+            onClick: ({
+              domEvent,
+            }: {
+              domEvent: { stopPropagation(): void };
+            }) => {
+              domEvent.stopPropagation();
+              actions.onPin(agent.agent_id, session.id, !session.pinned);
+            },
+          },
+          {
+            key: "fork",
+            label: t("chat.fork", "分叉"),
+            icon: <GitFork size={14} />,
+            disabled: forkDisabled || (isActive && actions.activeForkDisabled),
+            title:
+              forkDisabled || (isActive && actions.activeForkDisabled)
+                ? forkHint || actions.activeForkDisabledHint
+                : undefined,
+            onClick: ({
+              domEvent,
+            }: {
+              domEvent: { stopPropagation(): void };
+            }) => {
+              domEvent.stopPropagation();
+              actions.onFork(agent.agent_id, session.id);
+            },
+          },
+          {
+            key: "rename",
+            label: t("common.rename"),
+            icon: <Pencil size={14} />,
+            onClick: ({
+              domEvent,
+            }: {
+              domEvent: { stopPropagation(): void };
+            }) => {
+              domEvent.stopPropagation();
+              setIsEditing(true);
+            },
+          },
+          {
+            key: "move",
+            label: t("chat.sessionMoveToGroup", "移动到分组"),
+            icon: <FolderInput size={14} />,
+            children: [
+              ...groups.map((group) => ({
+                key: `move-to-${group.id}`,
+                label: group.name,
+                disabled: session.projectId === group.id,
+                onClick: ({
+                  domEvent,
+                }: {
+                  domEvent: { stopPropagation(): void };
+                }) => {
                   domEvent.stopPropagation();
-                  actions.onShare?.(agent.agent_id, session.id);
+                  void actions.onMoveToGroup?.(
+                    agent.agent_id,
+                    session.id,
+                    group.id,
+                  );
+                },
+              })),
+              ...(groups.length > 0 ? [{ type: "divider" as const }] : []),
+              {
+                key: "move-to-ungrouped",
+                label: t("chat.projectUngrouped", "未分组"),
+                disabled: !session.projectId,
+                onClick: ({
+                  domEvent,
+                }: {
+                  domEvent: { stopPropagation(): void };
+                }) => {
+                  domEvent.stopPropagation();
+                  void actions.onMoveToGroup?.(agent.agent_id, session.id, null);
                 },
               },
-            ]
-          : []),
-        {
-          key: "pin",
-          label: session.pinned
-            ? t("chat.unpin", "取消置顶")
-            : t("chat.pin", "置顶"),
-          icon: session.pinned ? <PinOff size={14} /> : <Pin size={14} />,
-          onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
-            domEvent.stopPropagation();
-            actions.onPin(agent.agent_id, session.id, !session.pinned);
+            ],
           },
-        },
-        {
-          key: "fork",
-          label: t("chat.fork", "分叉"),
-          icon: <GitFork size={14} />,
-          disabled: forkDisabled || (isActive && actions.activeForkDisabled),
-          title:
-            forkDisabled || (isActive && actions.activeForkDisabled)
-              ? forkHint || actions.activeForkDisabledHint
-              : undefined,
-          onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
-            domEvent.stopPropagation();
-            actions.onFork(agent.agent_id, session.id);
-          },
-        },
-        {
-          key: "rename",
-          label: t("common.rename"),
-          icon: <Pencil size={14} />,
-          onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
-            domEvent.stopPropagation();
-            setIsEditing(true);
-          },
-        },
-        {
-          key: "move",
-          label: t("chat.sessionMoveToGroup", "移动到分组"),
-          icon: <FolderInput size={14} />,
-          children: [
-            ...groups.map((group) => ({
-              key: `move-to-${group.id}`,
-              label: group.name,
-              disabled: session.projectId === group.id,
-              onClick: ({
-                domEvent,
-              }: {
-                domEvent: { stopPropagation(): void };
-              }) => {
-                domEvent.stopPropagation();
-                void actions.onMoveToGroup?.(
-                  agent.agent_id,
-                  session.id,
-                  group.id,
-                );
-              },
-            })),
-            ...(groups.length > 0 ? [{ type: "divider" as const }] : []),
-            {
-              key: "move-to-ungrouped",
-              label: t("chat.projectUngrouped", "未分组"),
-              disabled: !session.projectId,
-              onClick: ({
-                domEvent,
-              }: {
-                domEvent: { stopPropagation(): void };
-              }) => {
-                domEvent.stopPropagation();
-                void actions.onMoveToGroup?.(agent.agent_id, session.id, null);
-              },
+          {
+            key: "delete",
+            label: t("common.delete", "Delete"),
+            icon: <Trash2 size={14} />,
+            danger: true,
+            onClick: ({
+              domEvent,
+            }: {
+              domEvent: { stopPropagation(): void };
+            }) => {
+              domEvent.stopPropagation();
+              confirmDeleteConversation(t, (compact) =>
+                actions.onDelete(agent.agent_id, session.id, compact),
+              );
             },
-          ],
-        },
-        {
-          key: "delete",
-          label: t("common.delete", "Delete"),
-          icon: <Trash2 size={14} />,
-          danger: true,
-          onClick: ({ domEvent }: { domEvent: { stopPropagation(): void } }) => {
-            domEvent.stopPropagation();
-            confirmDeleteConversation(t, (compact) =>
-              actions.onDelete(agent.agent_id, session.id, compact),
-            );
           },
-        },
-      ]
-    : [];
+        ]
+      : [];
 
   return (
     <div
@@ -220,29 +272,51 @@ const SessionRow = memo(function SessionRow({
         styles.sessionRow,
         isActive && styles.sessionRowActive,
         session.pinned && styles.sessionRowPinned,
+        selection && selected && styles.sessionRowSelected,
       )}
       onClick={() => {
+        if (selection) {
+          selection.toggleSession(rowKey);
+          return;
+        }
         if (!isEditing) actions.onSelect(session.id, agent.agent_id);
       }}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" && !isEditing) {
+          if (selection) {
+            selection.toggleSession(rowKey);
+            return;
+          }
           actions.onSelect(session.id, agent.agent_id);
         }
       }}
     >
-      <span className={styles.sessionRowLead}>
-        {workStatus !== "idle" ? (
-          <SessionWorkStatusIcon status={workStatus} />
-        ) : (
-          <SessionChannelIcon
-            channelType={session.channelType}
-            size={12}
-            className={styles.sessionRowIcon}
+      {selection ? (
+        <span className={styles.batchCheckboxSlot}>
+          <input
+            type="checkbox"
+            className={styles.batchCheckbox}
+            checked={selected}
+            aria-label={t("chat.batchSelectConversation", "选择对话")}
+            onClick={(e) => e.stopPropagation()}
+            onChange={() => selection.toggleSession(rowKey)}
           />
-        )}
-      </span>
+        </span>
+      ) : (
+        <span className={styles.sessionRowLead}>
+          {workStatus !== "idle" ? (
+            <SessionWorkStatusIcon status={workStatus} />
+          ) : (
+            <SessionChannelIcon
+              channelType={session.channelType}
+              size={12}
+              className={styles.sessionRowIcon}
+            />
+          )}
+        </span>
+      )}
       {isEditing ? (
         <input
           ref={menuInputRef}
@@ -307,6 +381,237 @@ const SessionRow = memo(function SessionRow({
 });
 
 type RecentBucketId = "today" | "yesterday" | "last7" | "earlier";
+
+/**
+ * Toolbar shown while the batch manager is active.
+ *
+ * Two independent selection sets live side by side (conversations and
+ * groups), so the toolbar switches between them with a segmented control and
+ * only offers the actions that apply to the active target.
+ */
+function BatchToolbar({
+  target,
+  onTargetChange,
+  sessionCount,
+  groupCount,
+  busy,
+  onSelectAllSessions,
+  onSelectAllGroups,
+  onPin,
+  onUnpin,
+  onMove,
+  onDelete,
+  onRenameGroups,
+  onMoveGroupContents,
+  onDeleteGroups,
+  onExit,
+  groups,
+}: {
+  target: "sessions" | "groups";
+  onTargetChange: (target: "sessions" | "groups") => void;
+  sessionCount: number;
+  groupCount: number;
+  busy: boolean;
+  onSelectAllSessions: () => void;
+  onSelectAllGroups: () => void;
+  onPin: () => void;
+  onUnpin: () => void;
+  onMove: (targetProjectId: string | null) => void | Promise<void>;
+  onDelete: () => void;
+  onRenameGroups: () => void;
+  onMoveGroupContents: (targetProjectId: string | null) => void | Promise<void>;
+  onDeleteGroups: () => void;
+  onExit: () => void;
+  groups: { id: string; name: string }[];
+}) {
+  const { t } = useTranslation();
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [groupMoveOpen, setGroupMoveOpen] = useState(false);
+
+  const moveItems: MenuProps["items"] = [
+    ...groups.map((group) => ({
+      key: `bulk-move-${group.id}`,
+      label: group.name,
+      onClick: () => {
+        setMoveOpen(false);
+        void onMove(group.id);
+      },
+    })),
+    ...(groups.length > 0 ? [{ type: "divider" as const }] : []),
+    {
+      key: "bulk-move-ungrouped",
+      label: t("chat.projectUngrouped", "未分组"),
+      onClick: () => {
+        setMoveOpen(false);
+        void onMove(null);
+      },
+    },
+  ];
+
+  const groupMoveItems: MenuProps["items"] = [
+    ...groups.map((group) => ({
+      key: `bulk-group-move-${group.id}`,
+      label: group.name,
+      onClick: () => {
+        setGroupMoveOpen(false);
+        void onMoveGroupContents(group.id);
+      },
+    })),
+    ...(groups.length > 0 ? [{ type: "divider" as const }] : []),
+    {
+      key: "bulk-group-move-ungrouped",
+      label: t("chat.projectUngrouped", "未分组"),
+      onClick: () => {
+        setGroupMoveOpen(false);
+        void onMoveGroupContents(null);
+      },
+    },
+  ];
+
+  return (
+    <div className={styles.batchToolbar}>
+      <div className={styles.batchToolbarTop}>
+        <div className={styles.batchTargetSwitch}>
+          <button
+            type="button"
+            className={cx(
+              styles.batchTargetButton,
+              target === "sessions" && styles.batchTargetButtonActive,
+            )}
+            onClick={() => onTargetChange("sessions")}
+          >
+            {t("chat.batchTargetConversations", "对话")} ·{" "}
+            {t("chat.batchSelectedCount", {
+              count: sessionCount,
+              defaultValue: "已选 {{count}}",
+            })}
+          </button>
+          <button
+            type="button"
+            className={cx(
+              styles.batchTargetButton,
+              target === "groups" && styles.batchTargetButtonActive,
+            )}
+            onClick={() => onTargetChange("groups")}
+          >
+            {t("chat.batchTargetGroups", "分组")} ·{" "}
+            {t("chat.batchSelectedCount", {
+              count: groupCount,
+              defaultValue: "已选 {{count}}",
+            })}
+          </button>
+        </div>
+        <button
+          type="button"
+          className={styles.batchExitButton}
+          aria-label={t("chat.batchExit", "退出批量管理")}
+          onClick={onExit}
+        >
+          <X size={14} aria-hidden />
+        </button>
+      </div>
+
+      {target === "sessions" ? (
+        <div className={styles.batchToolbarActions}>
+          <button
+            type="button"
+            className={styles.batchActionButton}
+            onClick={onSelectAllSessions}
+          >
+            {t("chat.batchSelectAll", "全选")}
+          </button>
+          <button
+            type="button"
+            className={styles.batchActionButton}
+            disabled={busy || sessionCount === 0}
+            onClick={onPin}
+          >
+            <Pin size={13} aria-hidden />
+            <span>{t("chat.batchPin", "置顶")}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.batchActionButton}
+            disabled={busy || sessionCount === 0}
+            onClick={onUnpin}
+          >
+            <PinOff size={13} aria-hidden />
+            <span>{t("chat.batchUnpin", "取消置顶")}</span>
+          </button>
+          <Dropdown
+            menu={{ items: moveItems }}
+            trigger={["click"]}
+            open={moveOpen}
+            onOpenChange={setMoveOpen}
+            placement="bottomLeft"
+          >
+            <button
+              type="button"
+              className={styles.batchActionButton}
+              disabled={busy || sessionCount === 0}
+            >
+              <FolderInput size={13} aria-hidden />
+              <span>{t("chat.batchMove", "移动到")}</span>
+            </button>
+          </Dropdown>
+          <button
+            type="button"
+            className={cx(styles.batchActionButton, styles.batchActionDanger)}
+            disabled={busy || sessionCount === 0}
+            onClick={onDelete}
+          >
+            <Trash2 size={13} aria-hidden />
+            <span>{t("chat.batchDelete", "删除")}</span>
+          </button>
+        </div>
+      ) : (
+        <div className={styles.batchToolbarActions}>
+          <button
+            type="button"
+            className={styles.batchActionButton}
+            onClick={onSelectAllGroups}
+          >
+            {t("chat.batchSelectAll", "全选")}
+          </button>
+          <button
+            type="button"
+            className={styles.batchActionButton}
+            disabled={busy || groupCount === 0}
+            onClick={onRenameGroups}
+          >
+            <Pencil size={13} aria-hidden />
+            <span>{t("chat.batchRename", "重命名")}</span>
+          </button>
+          <Dropdown
+            menu={{ items: groupMoveItems }}
+            trigger={["click"]}
+            open={groupMoveOpen}
+            onOpenChange={setGroupMoveOpen}
+            placement="bottomLeft"
+          >
+            <button
+              type="button"
+              className={styles.batchActionButton}
+              disabled={busy || groupCount === 0}
+            >
+              <FolderInput size={13} aria-hidden />
+              <span>{t("chat.batchMoveContents", "移动组内对话")}</span>
+            </button>
+          </Dropdown>
+          <button
+            type="button"
+            className={cx(styles.batchActionButton, styles.batchActionDanger)}
+            disabled={busy || groupCount === 0}
+            onClick={onDeleteGroups}
+          >
+            <Trash2 size={13} aria-hidden />
+            <span>{t("chat.batchDelete", "删除")}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function timeBucket(iso: string | null): RecentBucketId {
   if (!iso) return "earlier";
@@ -378,9 +683,67 @@ export default function RecentGroupedNav({
   const navigate = useNavigate();
   const { mode: sortMode } = useExpertSort();
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
-  const [editor, setEditor] = useState<{ mode: "create" | "rename"; project?: ChatProject } | null>(null);
+  const [editor, setEditor] = useState<
+    | { mode: "create" | "rename"; project?: ChatProject }
+    | { mode: "bulkRename"; projects: ChatProject[] }
+    | null
+  >(null);
   const [draftName, setDraftName] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // ── Batch management ────────────────────────────────────────────────
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedSessions, setSelectedSessions] = useState<Set<string>>(
+    new Set(),
+  );
+  const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  // Which kind of object the batch toolbar acts on. A user may select both
+  // kinds at once, so the toolbar needs to know what the buttons target.
+  const [batchTarget, setBatchTarget] = useState<"sessions" | "groups">(
+    "sessions",
+  );
+
+  const toggleSelectedSession = useCallback((key: string) => {
+    setSelectedSessions((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectedGroup = useCallback((projectId: string) => {
+    setSelectedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+  }, []);
+
+  const exitBatchMode = useCallback(() => {
+    setBatchMode(false);
+    setSelectedSessions(new Set());
+    setSelectedGroups(new Set());
+  }, []);
+
+  /**
+   * Clear a selection after a batch action without leaving batch mode.
+   *
+   * Batch actions deliberately keep the toolbar alive: a user who pinned ten
+   * conversations usually wants to move or delete the next ten straight
+   * away, and forcing them back through "batch manage" each time is needlessly
+   * slow. Only the selection of the acted-upon kind is reset, so the other
+   * kind stays untouched.
+   */
+  const clearSessionSelection = useCallback(() => {
+    setSelectedSessions(new Set());
+  }, []);
+
+  const clearGroupSelection = useCallback(() => {
+    setSelectedGroups(new Set());
+  }, []);
 
   const toggleGroup = useCallback((id: string) => {
     setCollapsedGroups((prev) => {
@@ -469,8 +832,13 @@ export default function RecentGroupedNav({
         });
       }
     }
-    return sections.filter((s) => s.entries.length > 0 || s.id === "__ungrouped__");
-  }, [filtered, projects, t]);
+    // Empty groups are hidden in the normal view — they only take up space
+    // there. In batch mode they must stay visible though: an empty group is
+    // exactly the kind of object a user wants to rename or delete in bulk.
+    return sections.filter(
+      (s) => s.entries.length > 0 || s.id === "__ungrouped__" || batchMode,
+    );
+  }, [batchMode, filtered, projects, t]);
 
   const saveEditor = useCallback(async () => {
     const name = draftName.trim();
@@ -483,6 +851,32 @@ export default function RecentGroupedNav({
       if (editor?.mode === "rename" && editor.project) {
         await chatProjectApi.update(editor.project.project_id, { name });
         antMessage.success(t("chat.projectRenamed", "分组已重命名"));
+      } else if (editor?.mode === "bulkRename") {
+        // Rename every selected group with one shared name. Group names are
+        // unique per user, so a collision is reported and the rest still run.
+        let renamed = 0;
+        for (const project of editor.projects) {
+          if (project.name === name) continue;
+          try {
+            await chatProjectApi.update(project.project_id, { name });
+            renamed += 1;
+          } catch (error) {
+            antMessage.error(
+              apiErrorMessage(
+                error,
+                t("chat.batchGroupRenameFailed", "重命名分组失败"),
+                t,
+              ),
+            );
+          }
+        }
+        antMessage.success(
+          t("chat.batchGroupRenamed", {
+            count: renamed,
+            defaultValue: "已重命名 {{count}} 个分组",
+          }),
+        );
+        clearGroupSelection();
       } else {
         await chatProjectApi.create({ name });
         antMessage.success(t("chat.projectCreated", "分组已创建"));
@@ -498,7 +892,14 @@ export default function RecentGroupedNav({
     } finally {
       setSaving(false);
     }
-  }, [draftName, editor, onProjectsChanged, onRefreshSessions, t]);
+  }, [
+    clearGroupSelection,
+    draftName,
+    editor,
+    onProjectsChanged,
+    onRefreshSessions,
+    t,
+  ]);
 
   const projectMenu = useMemo<MenuProps["items"]>(() => {
     const items: MenuProps["items"] = [
@@ -629,6 +1030,262 @@ export default function RecentGroupedNav({
     [deleteGroup, t],
   );
 
+  // ── Batch operations ─────────────────────────────────────────────────
+  // Everything below reuses the single-item API; the batch is a client-side
+  // loop so no backend endpoint has to change.
+
+  /** Conversation rows currently rendered (respects the active filter). */
+  const visibleSessionKeys = useMemo(
+    () =>
+      filtered.map((entry) => sessionKey(entry.agent.agent_id, entry.session.id)),
+    [filtered],
+  );
+
+  /** Group rows currently rendered. */
+  const visibleGroupIds = useMemo(
+    () => groupedBuckets.map((section) => section.id).filter((id) => id !== "__ungrouped__"),
+    [groupedBuckets],
+  );
+
+  const selectedSessionItems = useMemo(() => {
+    const items: { agentId: string; id: string }[] = [];
+    for (const entry of entries) {
+      const key = sessionKey(entry.agent.agent_id, entry.session.id);
+      if (selectedSessions.has(key)) {
+        items.push({ agentId: entry.agent.agent_id, id: entry.session.id });
+      }
+    }
+    return items;
+  }, [entries, selectedSessions]);
+
+  const selectedProjectList = useMemo(
+    () => projects.filter((project) => selectedGroups.has(project.project_id)),
+    [projects, selectedGroups],
+  );
+
+  const allVisibleSelected =
+    visibleSessionKeys.length > 0 &&
+    visibleSessionKeys.every((key) => selectedSessions.has(key));
+
+  const toggleSelectAll = useCallback(() => {
+    setSelectedSessions((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const key of visibleSessionKeys) next.delete(key);
+      } else {
+        for (const key of visibleSessionKeys) next.add(key);
+      }
+      return next;
+    });
+  }, [allVisibleSelected, visibleSessionKeys]);
+
+  const toggleSelectAllGroups = useCallback(() => {
+    setSelectedGroups((prev) => {
+      const next = new Set(prev);
+      const all = visibleGroupIds.every((id) => next.has(id));
+      for (const id of visibleGroupIds) {
+        if (all) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }, [visibleGroupIds]);
+
+  /** Pin or unpin every selected conversation. */
+  const bulkPin = useCallback(
+    async (pinned: boolean) => {
+      if (selectedSessionItems.length === 0) return;
+      setBatchBusy(true);
+      try {
+        for (const item of selectedSessionItems) {
+          actions.onPin(item.agentId, item.id, pinned);
+        }
+        antMessage.success(
+          t("chat.batchPinned", {
+            count: selectedSessionItems.length,
+            defaultValue: "已置顶 {{count}} 条对话",
+          }),
+        );
+        clearSessionSelection();
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [actions, clearSessionSelection, selectedSessionItems, t],
+  );
+
+  /** Move every selected conversation into one group (or out of any group). */
+  const bulkMove = useCallback(
+    async (targetProjectId: string | null) => {
+      if (selectedSessionItems.length === 0) return;
+      setBatchBusy(true);
+      try {
+        for (const item of selectedSessionItems) {
+          await moveToGroup(item.agentId, item.id, targetProjectId);
+        }
+        antMessage.success(
+          t("chat.batchMoved", {
+            count: selectedSessionItems.length,
+            defaultValue: "已移动 {{count}} 条对话",
+          }),
+        );
+        clearSessionSelection();
+      } catch (error) {
+        antMessage.error(
+          apiErrorMessage(error, t("chat.batchMoveFailed", "批量移动失败"), t),
+        );
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [clearSessionSelection, moveToGroup, selectedSessionItems, t],
+  );
+
+  /** Delete every selected conversation. */
+  const bulkDelete = useCallback(async () => {
+    if (selectedSessionItems.length === 0) return;
+    Modal.confirm({
+      title: t("chat.batchDeleteTitle", "批量删除对话？"),
+      content: t("chat.batchDeleteHint", {
+        count: selectedSessionItems.length,
+        defaultValue: "将删除 {{count}} 条对话，此操作不可撤销。",
+      }),
+      okText: t("common.confirm", "确认"),
+      okButtonProps: { danger: true },
+      cancelText: t("common.cancel", "取消"),
+      onOk: async () => {
+        setBatchBusy(true);
+        try {
+          for (const item of selectedSessionItems) {
+            await actions.onDelete?.(item.agentId, item.id, false);
+          }
+          antMessage.success(
+            t("chat.batchDeleted", {
+              count: selectedSessionItems.length,
+              defaultValue: "已删除 {{count}} 条对话",
+            }),
+          );
+          clearSessionSelection();
+        } catch (error) {
+          antMessage.error(
+            apiErrorMessage(error, t("chat.batchDeleteFailed", "批量删除失败"), t),
+          );
+          throw error;
+        } finally {
+          setBatchBusy(false);
+        }
+      },
+    });
+  }, [actions, clearSessionSelection, selectedSessionItems, t]);
+
+  /** Rename every selected group with one shared name. */
+  const bulkRenameGroups = useCallback(() => {
+    if (selectedProjectList.length === 0) return;
+    setEditor({ mode: "bulkRename", projects: selectedProjectList });
+    setDraftName(selectedProjectList[0].name);
+  }, [selectedProjectList]);
+
+  /** Move every conversation of the selected groups into one target group. */
+  const bulkMoveGroupContents = useCallback(
+    async (targetProjectId: string | null) => {
+      const moving = selectedProjectList
+        .filter((project) => project.project_id !== targetProjectId)
+        .flatMap((project) =>
+          filtered
+            .filter((entry) => entry.session.projectId === project.project_id)
+            .map((entry) => ({
+              agentId: entry.agent.agent_id,
+              id: entry.session.id,
+            })),
+        );
+      if (moving.length === 0) {
+        antMessage.warning(
+          t("chat.batchGroupEmpty", "所选分组内没有对话"),
+        );
+        return;
+      }
+      setBatchBusy(true);
+      try {
+        for (const item of moving) {
+          await moveToGroup(item.agentId, item.id, targetProjectId);
+        }
+        antMessage.success(
+          t("chat.batchGroupMoved", {
+            count: moving.length,
+            defaultValue: "已移动 {{count}} 条对话",
+          }),
+        );
+        clearGroupSelection();
+      } catch (error) {
+        antMessage.error(
+          apiErrorMessage(error, t("chat.batchMoveFailed", "批量移动失败"), t),
+        );
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [clearGroupSelection, filtered, moveToGroup, selectedProjectList, t],
+  );
+
+  /** Delete every selected group. */
+  const bulkDeleteGroups = useCallback(() => {
+    if (selectedProjectList.length === 0) return;
+    Modal.confirm({
+      title: t("chat.batchGroupDeleteTitle", "批量删除分组？"),
+      content: t("chat.batchGroupDeleteHint", {
+        count: selectedProjectList.length,
+        defaultValue:
+          "将删除 {{count}} 个分组，组内对话会被移到「未分组」，不会被删除。",
+      }),
+      okText: t("common.confirm", "确认"),
+      okButtonProps: { danger: true },
+      cancelText: t("common.cancel", "取消"),
+      onOk: async () => {
+        setBatchBusy(true);
+        try {
+          for (const project of selectedProjectList) {
+            await chatProjectApi.remove(project.project_id);
+          }
+          antMessage.success(
+            t("chat.batchGroupDeleted", {
+              count: selectedProjectList.length,
+              defaultValue: "已删除 {{count}} 个分组",
+            }),
+          );
+          onProjectsChanged?.();
+          void onRefreshSessions?.();
+          clearGroupSelection();
+        } catch (error) {
+          antMessage.error(
+            apiErrorMessage(
+              error,
+              t("chat.batchGroupDeleteFailed", "批量删除分组失败"),
+              t,
+            ),
+          );
+          throw error;
+        } finally {
+          setBatchBusy(false);
+        }
+      },
+    });
+  }, [
+    clearGroupSelection,
+    onProjectsChanged,
+    onRefreshSessions,
+    selectedProjectList,
+    t,
+  ]);
+
+  const selection: BatchSelection | undefined = batchMode
+    ? {
+        selectedSessions,
+        selectedGroups,
+        toggleSession: toggleSelectedSession,
+        toggleGroup: toggleSelectedGroup,
+      }
+    : undefined;
+
   // Group-aware row actions: the "move to group" submenu is fed from the
   // groups this user owns, and moving goes through the project API.
   const sessionActions: SessionActions = {
@@ -694,20 +1351,56 @@ export default function RecentGroupedNav({
 
   return (
     <div className={styles.recentGroupedNav}>
-      {view === "grouped" ? (
+      {batchMode ? (
+        <BatchToolbar
+          target={batchTarget}
+          onTargetChange={setBatchTarget}
+          sessionCount={selectedSessions.size}
+          groupCount={selectedGroups.size}
+          busy={batchBusy}
+          onSelectAllSessions={toggleSelectAll}
+          onSelectAllGroups={toggleSelectAllGroups}
+          onPin={() => void bulkPin(true)}
+          onUnpin={() => void bulkPin(false)}
+          onMove={bulkMove}
+          onDelete={() => void bulkDelete()}
+          onRenameGroups={bulkRenameGroups}
+          onMoveGroupContents={bulkMoveGroupContents}
+          onDeleteGroups={bulkDeleteGroups}
+          onExit={exitBatchMode}
+          groups={projects.map((project) => ({
+            id: project.project_id,
+            name: project.name,
+          }))}
+        />
+      ) : (
         <div className={styles.navGroupManageRow}>
-          <Dropdown menu={{ items: projectMenu }} trigger={["click"]} placement="bottomLeft">
-            <button
-              type="button"
-              className={styles.navGroupAddButton}
-              aria-label={t("chat.projectCreate", "新建分组")}
+          {view === "grouped" ? (
+            <Dropdown
+              menu={{ items: projectMenu }}
+              trigger={["click"]}
+              placement="bottomLeft"
             >
-              <FolderPlus size={13} strokeWidth={2} aria-hidden />
-              <span>{t("chat.projectCreate", "新建分组")}</span>
-            </button>
-          </Dropdown>
+              <button
+                type="button"
+                className={styles.navGroupAddButton}
+                aria-label={t("chat.projectCreate", "新建分组")}
+              >
+                <FolderPlus size={13} strokeWidth={2} aria-hidden />
+                <span>{t("chat.projectCreate", "新建分组")}</span>
+              </button>
+            </Dropdown>
+          ) : null}
+          <button
+            type="button"
+            className={styles.navBatchManageButton}
+            onClick={() => setBatchMode(true)}
+          >
+            <ListChecks size={13} strokeWidth={2} aria-hidden />
+            <span>{t("chat.batchManage", "批量管理")}</span>
+          </button>
         </div>
-      ) : null}
+      )}
 
       {view === "recent" ? (
         <div className={styles.sessionItems}>
@@ -721,6 +1414,7 @@ export default function RecentGroupedNav({
                       key={`${entry.agent.agent_id}:${entry.session.id}`}
                       entry={entry}
                       actions={sessionActions}
+                      selection={selection}
                     />
                   ))}
                 </section>
@@ -728,18 +1422,37 @@ export default function RecentGroupedNav({
         </div>
       ) : (
         <div className={styles.sessionItems}>
-          {filtered.length === 0
+          {filtered.length === 0 && !batchMode
             ? empty
-            :             groupedBuckets.map((section) => {
+            :            groupedBuckets.map((section) => {
             const collapsed = collapsedGroups.has(section.id);
+            const groupSelected = selection
+              ? selection.selectedGroups.has(section.id)
+              : false;
             return (
               <section key={section.id} className={styles.navBucket}>
                 <div className={styles.navGroupHeaderRow}>
+                  {selection && section.project ? (
+                    <input
+                      type="checkbox"
+                      className={styles.batchCheckbox}
+                      checked={groupSelected}
+                      aria-label={t("chat.batchSelectGroup", "选择分组")}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => selection.toggleGroup(section.id)}
+                    />
+                  ) : null}
                   <button
                     type="button"
                     className={styles.navGroupHeader}
                     aria-expanded={!collapsed}
-                    onClick={() => toggleGroup(section.id)}
+                    onClick={() => {
+                      if (selection && section.project) {
+                        selection.toggleGroup(section.id);
+                        return;
+                      }
+                      toggleGroup(section.id);
+                    }}
                   >
                     <span className={styles.navBucketLabel}>
                       {section.icon === "folder" ? (
@@ -758,7 +1471,7 @@ export default function RecentGroupedNav({
                       <ChevronDown size={13} aria-hidden />
                     )}
                   </button>
-                  {section.project ? (
+                  {section.project && !selection ? (
                     <Dropdown
                       menu={{ items: groupMenu(section.project) }}
                       trigger={["click"]}
@@ -781,6 +1494,7 @@ export default function RecentGroupedNav({
                         key={`${entry.agent.agent_id}:${entry.session.id}`}
                         entry={entry}
                         actions={sessionActions}
+                        selection={selection}
                       />
                     ))
                   : null}
@@ -795,7 +1509,9 @@ export default function RecentGroupedNav({
         title={
           editor?.mode === "rename"
             ? t("chat.projectRenameTitle", "重命名分组")
-            : t("chat.projectCreateTitle", "新建项目分组")
+            : editor?.mode === "bulkRename"
+              ? t("chat.batchGroupRenameTitle", "批量重命名分组")
+              : t("chat.projectCreateTitle", "新建项目分组")
         }
         okText={t("common.confirm", "确认")}
         cancelText={t("common.cancel", "取消")}

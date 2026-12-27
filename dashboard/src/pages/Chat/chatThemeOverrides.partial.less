@@ -1513,3 +1513,182 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- Batch management (conversations + groups) ---------- */
+
+.navBatchManageButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  margin-left: auto;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+
+  &:hover {
+    color: var(--fn-color-brand);
+    background: var(--fn-bg-secondary, rgba(0, 0, 0, 0.04));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 1px;
+  }
+}
+
+.batchToolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 12px 6px 0;
+  padding: 8px;
+  border: 1px solid var(--fn-border-subtle, rgba(0, 0, 0, 0.08));
+  border-radius: 10px;
+  background: var(--fn-bg-secondary, rgba(0, 0, 0, 0.03));
+}
+
+.batchToolbarTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batchTargetSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fn-bg-primary, rgba(0, 0, 0, 0.05));
+}
+
+.batchTargetButton {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+
+  &:hover {
+    color: var(--fn-text-secondary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 1px;
+  }
+}
+
+.batchTargetButtonActive {
+  background: var(--fn-bg-primary);
+  color: var(--fn-text-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.batchExitButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+
+  &:hover {
+    background: var(--fn-bg-primary, rgba(0, 0, 0, 0.05));
+    color: var(--fn-text-secondary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 1px;
+  }
+}
+
+.batchToolbarActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.batchActionButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--fn-border-subtle, rgba(0, 0, 0, 0.08));
+  border-radius: 7px;
+  background: var(--fn-bg-primary);
+  color: var(--fn-text-secondary);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color 0.12s ease,
+    border-color 0.12s ease,
+    background-color 0.12s ease;
+
+  &:hover:not(:disabled) {
+    color: var(--fn-color-brand);
+    border-color: var(--fn-color-brand);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.batchActionDanger {
+  color: var(--fn-color-danger, #d4380d);
+
+  &:hover:not(:disabled) {
+    color: var(--fn-color-danger, #d4380d);
+    border-color: var(--fn-color-danger, #d4380d);
+  }
+}
+
+.batchCheckboxSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  flex-shrink: 0;
+}
+
+.batchCheckbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--fn-color-brand);
+  cursor: pointer;
+}
+
+.sessionRowSelected {
+  background: color-mix(in srgb, var(--fn-color-brand) 8%, transparent);
+}
