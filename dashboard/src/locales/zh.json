@@ -181,6 +181,7 @@
     "CHANNEL_OPTIONS_UNSUPPORTED": "当前安装的 octop-gateway 不支持这些 Telegram 选项。请先安装兼容的 Gateway 构建再保存。",
     "CHANNEL_NAME_TAKEN": "该通道名称已被使用，请换一个名称。",
     "CONNECTOR_NOT_FOUND": "未找到连接器。",
+    "CONNECTOR_EGRESS_BLOCKED": "连接被本地出站白名单立即拒绝（Errno 111），并非远端服务故障。请在容器的白名单中放行该服务端的主机与端口（邮箱连接器通常使用 IMAP 993 / SMTP 587），或设置 ALLOW_EXTERNAL=1 临时排查；60 秒后自动生效。",
     "CONNECTOR_NAME_TAKEN": "该连接器名称已被使用，请换一个名称。",
     "CONNECTOR_INVALID_CREDENTIALS": "连接器凭证无效。",
     "CONNECTOR_OAUTH_HTTPS_REQUIRED": "当前通过公网 HTTP 访问 Octop，Notion 授权回调地址需要 HTTPS。请改用 HTTPS，或通过 localhost、127.0.0.1 在本机访问 Octop。",

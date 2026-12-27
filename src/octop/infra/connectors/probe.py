@@ -26,6 +26,7 @@ from octop.infra.connectors.gateway.protocol import handle_mcp_request
 from octop.infra.connectors.gateway.registry import probe_gateway_credentials
 from octop.infra.connectors.oauth.discovery import discover_oauth_from_mcp_url
 from octop.infra.errors import OctopError
+from octop.infra.utils.outbound_diagnostics import is_connection_refused
 from octop.infra.utils.ssrf_guard import UnsafeOutboundUrl, safe_request
 
 logger = logging.getLogger(__name__)
@@ -507,7 +508,7 @@ async def probe_connector(
             await asyncio.to_thread(probe_gateway_credentials, entry.kind, cred_payload)
         except Exception as exc:
             logger.info("gateway credential probe failed for %s: %s", entry.kind, exc)
-            return {"ok": False, "error": str(exc)}
+            return _classify_probe_error(exc, entry.kind)
         resp = handle_mcp_request(
             kind=entry.kind,
             creds=cred_payload,
@@ -621,6 +622,28 @@ async def probe_connector(
         },
         entry.allowed_tools,
     )
+
+
+def _classify_probe_error(exc: BaseException, kind: str) -> dict[str, Any]:
+    """Turn a raw socket error into an actionable, localized probe result.
+
+    In the secure image, ``[Errno 111] Connection refused`` raised within
+    milliseconds is almost always the container's egress whitelist REJECT
+    rule, not a down remote server. Showing the raw errno tells the user
+    nothing about what to do; an ``error_code`` lets the UI render a clear
+    explanation while still keeping the raw detail in the server log.
+    """
+    if is_connection_refused(exc):
+        logger.warning(
+            "connector %s probe refused immediately — check the egress allow list (host:port)",
+            kind,
+        )
+        return {
+            "ok": False,
+            "error_code": "CONNECTOR_EGRESS_BLOCKED",
+            "error": str(exc),
+        }
+    return {"ok": False, "error": str(exc)}
 
 
 def format_probe_exception(exc: BaseException) -> str:

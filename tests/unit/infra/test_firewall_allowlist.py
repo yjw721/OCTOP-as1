@@ -157,3 +157,52 @@ def test_ilinkai_is_part_of_the_critical_probe() -> None:
     hosts = probe.group(1).split()
     for host in ("ilinkai.weixin.qq.com", "work.weixin.qq.com"):
         assert host in hosts, f"{host} missing from the critical host probe"
+
+
+# ── Mail connectors (IMAP/SMTP are NOT on 443) ───────────────────────────────
+
+
+def test_mail_allow_list_uses_imap_and_smtp_ports() -> None:
+    """The egress allow list only opened 443, so every mailbox connector failed.
+
+    Mail connectors use IMAPS 993 and SMTP submission 587 (plus 465/995/143/25
+    on some providers). Allowing only port 443 makes probe_credentials raise
+    ``[Errno 111] Connection refused`` immediately.
+    """
+    entries = _allowlist("MAIL_ALLOW_HOSTS")
+    assert entries, "MAIL_ALLOW_HOSTS_DEFAULT is empty"
+    pairs = set(entries)
+    for expected in (
+        "imap.163.com:993",
+        "smtp.163.com:587",
+        "imap.qq.com:993",
+        "smtp.qq.com:587",
+        "imap.qiye.aliyun.com:993",
+        "smtp.qiye.aliyun.com:587",
+    ):
+        assert expected in pairs, f"{expected} missing from MAIL_ALLOW_HOSTS_DEFAULT"
+
+
+def test_discovery_scans_connectors_and_mail_ports() -> None:
+    """Dynamic discovery must cover configured connectors, not just providers.
+
+    A user's corporate mailbox lives on a custom host derived from the email
+    domain (or an explicit imap_host/smtp_host), so the 443-only provider/
+    channel scan cannot cover it.
+    """
+    script = _read_script()
+    assert "SELECT kind, config_json FROM connectors" in script
+    assert "add_mail_hosts" in script
+    assert "MAIL_PORTS = (993, 587, 465, 143, 25, 995)" in script
+    assert "MAIL_ALLOW_HOSTS}" in script
+
+
+def test_critical_mail_endpoints_are_probed() -> None:
+    """The TCP self-check must cover IMAP/SMTP ports, not just 443."""
+    script = _read_script()
+    probe = re.search(
+        r"^CRITICAL_MAIL_ENDPOINTS=\"([^\"]*)\"$", script, re.MULTILINE
+    )
+    assert probe, "CRITICAL_MAIL_ENDPOINTS is not defined"
+    for endpoint in ("imap.163.com:993", "smtp.163.com:587", "imap.qq.com:993"):
+        assert endpoint in probe.group(1).split()

@@ -40,9 +40,15 @@
 # 其中 ilinkai.weixin.qq.com 是「新建通道 → 微信」二维码登录的取码地址，
 # 缺失时报 "Failed to fetch WeChat QR code: All connection attempts failed"。
 #
-# 容器启动时 firewall-init.sh 会对上述关键域名做一次真实 TCP 握手自检，
+# 邮箱连接器（IMAP/SMTP）不走 443，而是 IMAPS 993 / SMTP submission 587
+# （部分服务商还有 465/995/143/25）。firewall-init.sh 的 MAIL_ALLOW_HOSTS
+# 内置常见邮箱服务端点，并从数据库里的已配置连接器自动发现自定义主机与端口；
+# 缺失时「连接器 → 探测」会报 "[Errno 111] Connection refused"。
+# 需要用自定义端口时可设 MAIL_ALLOW_HOSTS="host:port ..."。
+#
+# 容器启动时 firewall-init.sh 会对上述关键域名与邮箱端点做一次真实 TCP 握手自检，
 # 结果打印在容器日志的「关键域名连通性自检」一节里 —— 出现 FAIL 即说明
-# 该域名未放行（多为名单遗漏或端口写错），无需再手工二分排查。
+# 该端点未放行（多为名单遗漏或端口写错），无需再手工二分排查。
 # =============================================================================
 services:
   octop:
@@ -85,6 +91,8 @@ services:
       - MODEL_ALLOW_HOSTS=${MODEL_ALLOW_HOSTS:-__default__}
       # 消息渠道服务端点域名（语义同上）。
       - CHANNEL_ALLOW_HOSTS=${CHANNEL_ALLOW_HOSTS:-__default__}
+      # 邮箱连接器 IMAP/SMTP 端点（语义同上，含 993/587/465 等非 443 端口）。
+      - MAIL_ALLOW_HOSTS=${MAIL_ALLOW_HOSTS:-__default__}
       # Ollama SDK 探测地址（宿主机 Ollama，与推理端点一致）
       - OLLAMA_HOST=http://host.docker.internal:11434
       # AssetReview 扩展：持久化到挂载卷，容器重建不丢业务数据

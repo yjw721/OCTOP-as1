@@ -12,13 +12,15 @@
 #   7. PyPI 更新源 + 工作台内置浏览器常用站点（见 PYPI_/BROWSER_ALLOW_HOSTS）
 #   8. 线上模型供应商 API 域名（见 MODEL_ALLOW_HOSTS）
 #   9. 消息渠道服务端点（见 CHANNEL_ALLOW_HOSTS）
+#  10. 邮箱连接器 IMAP/SMTP 端点（见 MAIL_ALLOW_HOSTS，非 443 端口）
 #
 # 入站不限制（Web 控制台 8088 仍需访问）。
 # 需要容器 capability: NET_ADMIN。
 # 通过 ALLOW_EXTERNAL=1 可临时放行全部出站（调试用，生产勿开）。
 # 通过 EXTRA_ALLOW_HOSTS="host1:port host2:port" 追加白名单。
 # 通过 BROWSER_ALLOW_HOSTS="host1:port ..." 覆盖内置浏览器白名单。
-# 通过 MODEL_ALLOW_HOSTS / CHANNEL_ALLOW_HOSTS 覆盖内置的模型/渠道域名白名单。
+# 通过 MODEL_ALLOW_HOSTS / CHANNEL_ALLOW_HOSTS / MAIL_ALLOW_HOSTS 覆盖内置的
+# 模型/渠道/邮箱域名白名单。
 #
 # ── 为什么需要 8/9 两组内置白名单 ────────────────────────────────────────
 # 白名单按「解析后的 IP」放行，而模型供应商与渠道服务商的域名普遍使用
@@ -114,14 +116,15 @@ allow_now() {
     done
 }
 
-# ── 自动发现「已配置的 provider / 渠道」域名 ────────────────────────────────
+# ── 自动发现「已配置的 provider / 渠道 / 连接器」端点 ───────────────────────
 # 内置名单只能覆盖官方预置的供应商。用户自己新增的私有端点
-# （自建 OpenAI 兼容网关、私有知识服务、第三方 IM 厂商…）不在内置名单里，
+# （自建 OpenAI 兼容网关、私有知识服务、第三方 IM 厂商、企业邮箱…）不在内置名单里，
 # 若不放行，「测试连接」会立刻报 Connection refused / Errno 111，
 # 表现为「Failed to fetch」——但根因仍是本脚本的 REJECT，而非外网故障。
 #
-# 这里直接读 Octop 的 SQLite，把**已启用** provider 的 base_url 主机名
-# 与渠道 config 里的 URL 一起纳入白名单，做到「配好即放行」，无需手工改 compose。
+# 这里直接读 Octop 的 SQLite，把已启用 provider 的 base_url、渠道 config 里的
+# URL，以及连接器的 HTTP 端点与 IMAP/SMTP 邮箱服务器纳入白名单，
+# 做到「配好即放行」，无需手工改 compose。
 # 数据库不可读时静默跳过（不影响其它白名单，也不阻断启动）。
 OCTOP_DB="${OCTOP_DB:-/data/.octop/octop.db}"
 
@@ -129,6 +132,7 @@ discover_configured_hosts() {
     [ -r "$OCTOP_DB" ] || return 0
     command -v python3 >/dev/null 2>&1 || return 0
     python3 - "$OCTOP_DB" <<'PY' 2>/dev/null || true
+import json
 import os
 import re
 import shutil
@@ -170,10 +174,38 @@ conn = open_readonly(db_path)
 if conn is None:
     raise SystemExit(0)
 
-hosts = set()
+pairs = set()
+
+# IMAP / SMTP / IMAPS / SMTPS / submission 常用端口
+MAIL_PORTS = (993, 587, 465, 143, 25, 995)
+
+# 与 src/octop/infra/connectors/mail_servers.py 保持一致；
+# 凭据中的 imap_host / smtp_host 是加密存储的，只能由邮箱域名推导。
+MAIL_DOMAIN_HOSTS = {
+    "qq.com": ("imap.qq.com", "smtp.qq.com"),
+    "foxmail.com": ("imap.qq.com", "smtp.qq.com"),
+    "163.com": ("imap.163.com", "smtp.163.com"),
+    "126.com": ("imap.126.com", "smtp.126.com"),
+    "yeah.net": ("imap.yeah.net", "smtp.yeah.net"),
+    "gmail.com": ("imap.gmail.com", "smtp.gmail.com"),
+    "aliyun.com": ("imap.qiye.aliyun.com", "smtp.qiye.aliyun.com"),
+    "exmail.qq.com": ("imap.exmail.qq.com", "smtp.exmail.qq.com"),
+}
 
 
-def add_host(raw: str) -> None:
+def add_pair(host: str, port: int = 443) -> None:
+    host = (host or "").strip().lower().rstrip(".")
+    if not host:
+        return
+    # 容器内自身的地址与宿主网关无需走白名单（已在基础规则里放行）
+    if host in {"localhost", "127.0.0.1", "host.docker.internal", "0.0.0.0"}:
+        return
+    if not re.fullmatch(r"[a-z0-9._-]+", host):
+        return
+    pairs.add(f"{host}:{int(port)}")
+
+
+def add_host(raw: str, port: int = 443) -> None:
     raw = (raw or "").strip()
     if not raw:
         return
@@ -183,12 +215,39 @@ def add_host(raw: str) -> None:
         host = urlparse(raw).hostname
     except Exception:
         return
-    if not host:
+    if host:
+        add_pair(host, port)
+
+
+def add_mail_hosts(config: dict) -> None:
+    """Allow IMAP/SMTP ports for a connector's mailbox endpoint."""
+    explicit = False
+    for key, pkey, default_port in (
+        ("imap_host", "imap_port", 993),
+        ("smtp_host", "smtp_port", 587),
+    ):
+        host = config.get(key)
+        if host:
+            try:
+                port = int(config.get(pkey) or default_port)
+            except (TypeError, ValueError):
+                port = default_port
+            add_pair(str(host), port)
+            explicit = True
+    if explicit:
         return
-    # 容器内自身的地址与宿主网关无需走白名单（已在基础规则里放行）
-    if host in {"localhost", "127.0.0.1", "host.docker.internal", "0.0.0.0"}:
+
+    email = str(config.get("email") or "").strip().lower()
+    domain = email.rsplit("@", 1)[-1] if "@" in email else ""
+    if not domain:
         return
-    hosts.add(host)
+    servers = MAIL_DOMAIN_HOSTS.get(domain)
+    if servers is None:
+        # 自建企业邮常见约定：imap.<domain> / smtp.<domain>
+        servers = (f"imap.{domain}", f"smtp.{domain}")
+    for host in servers:
+        for port in MAIL_PORTS:
+            add_pair(host, port)
 
 
 try:
@@ -212,8 +271,27 @@ for (config_json,) in rows:
     for match in url_re.findall(config_json or ""):
         add_host(match)
 
-for host in sorted(hosts):
-    print(f"{host}:443")
+# 连接器：HTTP/MCP/OAuth 端点走 443，邮箱连接器走 IMAP/SMTP 端口。
+try:
+    rows = conn.execute(
+        "SELECT kind, config_json FROM connectors WHERE status = 'active' AND config_json IS NOT NULL"
+    ).fetchall()
+except Exception:
+    rows = []
+for (kind, config_json) in rows:
+    try:
+        config = json.loads(config_json or "{}")
+    except Exception:
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    for match in url_re.findall(config_json or ""):
+        add_host(match)
+    if kind == "qq-mail" or config.get("email"):
+        add_mail_hosts(config)
+
+for pair in sorted(pairs):
+    print(pair)
 PY
 }
 
@@ -284,17 +362,29 @@ if [ "${CHANNEL_ALLOW_HOSTS-__default__}" = "__default__" ]; then
     CHANNEL_ALLOW_HOSTS="$CHANNEL_ALLOW_HOSTS_DEFAULT"
 fi
 
+# ── 邮箱连接器 IMAP/SMTP 服务端点（连接器的「探测」依赖） ────────────────────
+# 与渠道/模型不同，邮箱连接器**不走 443**：IMAP over SSL 用 993，
+# SMTP submission 用 587（部分服务商还有 465/995/143/25）。
+# 白名单此前只放行 443，导致所有邮箱连接器探测都报
+# "[Errno 111] Connection refused" —— 实为本脚本 REJECT 规则命中。
+# 语义与 MODEL_ALLOW_HOSTS 一致（__default__ / 空 / 非空 三态）。
+MAIL_ALLOW_HOSTS_DEFAULT="imap.qq.com:993 imap.qq.com:143 smtp.qq.com:587 smtp.qq.com:465 imap.163.com:993 smtp.163.com:587 smtp.163.com:465 imap.126.com:993 smtp.126.com:587 imap.yeah.net:993 smtp.yeah.net:587 imap.gmail.com:993 smtp.gmail.com:587 smtp.gmail.com:465 imap.qiye.aliyun.com:993 smtp.qiye.aliyun.com:587 smtp.qiye.aliyun.com:465 imap.exmail.qq.com:993 smtp.exmail.qq.com:587 smtp.exmail.qq.com:465"
+if [ "${MAIL_ALLOW_HOSTS-__default__}" = "__default__" ]; then
+    MAIL_ALLOW_HOSTS="$MAIL_ALLOW_HOSTS_DEFAULT"
+fi
+
 # 汇总所有需要参与解析的白名单来源（新增名单只需在此追加一次，
 # 下面 allow_now 与 60s 刷新循环都会自动覆盖）。
 #
-# CONFIG_ALLOW_HOSTS 是运行时从 Octop 数据库里发现的「已配置 provider / 渠道」
-# 域名——用户在界面上新增供应商后，无需重启容器，60s 刷新循环会把它补进白名单。
+# CONFIG_ALLOW_HOSTS 是运行时从 Octop 数据库里发现的「已配置 provider / 渠道 /
+# 连接器」端点（含邮箱的 IMAP/SMTP 端口）——用户在界面上新增供应商/邮箱后，
+# 无需重启容器，60s 刷新循环会把它补进白名单。
 CONFIG_ALLOW_HOSTS="${CONFIG_ALLOW_HOSTS:-}"
 if [ -z "$CONFIG_ALLOW_HOSTS" ]; then
     CONFIG_ALLOW_HOSTS="$(discover_configured_hosts)"
 fi
 
-ALLOW_HOSTS_COMBINED="${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS} ${PYPI_ALLOW_HOSTS} ${BROWSER_ALLOW_HOSTS} ${MODEL_ALLOW_HOSTS} ${CHANNEL_ALLOW_HOSTS} ${CONFIG_ALLOW_HOSTS}"
+ALLOW_HOSTS_COMBINED="${EXTRA_ALLOW_HOSTS:-} ${MARKET_ALLOW_HOSTS} ${EMBED_ALLOW_HOSTS} ${PYPI_ALLOW_HOSTS} ${BROWSER_ALLOW_HOSTS} ${MODEL_ALLOW_HOSTS} ${CHANNEL_ALLOW_HOSTS} ${MAIL_ALLOW_HOSTS} ${CONFIG_ALLOW_HOSTS}"
 
 allow_now < <(resolve_allow_specs "$ALLOW_HOSTS_COMBINED")
 
@@ -303,7 +393,7 @@ iptables -A OCTOP_FW -j REJECT --reject-with icmp-port-unreachable
 
 # 挂载到 OUTPUT 链
 iptables -I OUTPUT 1 -j OCTOP_FW
-log "出站白名单已启用：仅放行 loopback/DNS/Ollama(:${OLLAMA_PORT})/市场/Embedding/PyPI/浏览器/线上模型/渠道"
+log "出站白名单已启用：仅放行 loopback/DNS/Ollama(:${OLLAMA_PORT})/市场/Embedding/PyPI/浏览器/线上模型/渠道/邮箱(IMAP/SMTP)"
 
 # 自检：若某个「线上模型/渠道」域名解析成功但未进入白名单，说明解析与
 # 放行动作之间有偏差——这正是「测试连接」报错的根因。此处只做提示。
@@ -338,9 +428,11 @@ log "出站白名单已启用：仅放行 loopback/DNS/Ollama(:${OLLAMA_PORT})/�
 # 所以这里对**关键域名**做一次真实的 TCP 握手探测 —— 只有握手成功才算放行。
 # 这类故障在日志里一眼可见，不再需要人工二分排查。
 CRITICAL_HOSTS="ilinkai.weixin.qq.com work.weixin.qq.com novac2c.cdn.weixin.qq.com api.weixin.qq.com qyapi.weixin.qq.com weixin.qq.com api.slack.com api.discord.com api.telegram.org open.feishu.cn api.dingtalk.com"
+# 邮箱连接器走 993/587，必须单独探测（443 通不代表 IMAP/SMTP 通）
+CRITICAL_MAIL_ENDPOINTS="imap.163.com:993 smtp.163.com:587 imap.qq.com:993 smtp.qq.com:587 imap.qiye.aliyun.com:993 smtp.qiye.aliyun.com:587"
 probe_critical_hosts() {
     command -v python3 >/dev/null 2>&1 || return 0
-    python3 - "$CRITICAL_HOSTS" <<'PY' 2>/dev/null || true
+    python3 - "$CRITICAL_HOSTS" "$CRITICAL_MAIL_ENDPOINTS" <<'PY' 2>/dev/null || true
 import socket
 import sys
 
@@ -352,6 +444,16 @@ for host in sys.argv[1].split():
     except Exception:
         ok = False
     print(f"{'OK  ' if ok else 'FAIL'} {host}:443")
+
+for spec in sys.argv[2].split():
+    host, port = spec.rsplit(":", 1)
+    ok = False
+    try:
+        with socket.create_connection((host, int(port)), timeout=6):
+            ok = True
+    except Exception:
+        ok = False
+    print(f"{'OK  ' if ok else 'FAIL'} {host}:{port}")
 PY
 }
 log "关键域名连通性自检（失败说明该域名未放行或端口写错）："

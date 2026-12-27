@@ -181,6 +181,7 @@
     "CHANNEL_OPTIONS_UNSUPPORTED": "Installed octop-gateway does not support these Telegram options. Install a compatible Gateway build before saving.",
     "CHANNEL_NAME_TAKEN": "This channel name is already in use. Please choose another.",
     "CONNECTOR_NOT_FOUND": "Connector not found.",
+    "CONNECTOR_EGRESS_BLOCKED": "The connection was rejected immediately by the local egress allow list (Errno 111), not by the remote service. Allow this host and port in the container allow list (mail connectors usually need IMAP 993 / SMTP 587), or set ALLOW_EXTERNAL=1 for diagnosis; changes take effect within 60 seconds.",
     "CONNECTOR_NAME_TAKEN": "This connector name is already in use. Please choose another.",
     "CONNECTOR_INVALID_CREDENTIALS": "Invalid connector credentials.",
     "CONNECTOR_OAUTH_HTTPS_REQUIRED": "Octop is currently being accessed over public HTTP, but Notion OAuth callbacks require HTTPS. Use HTTPS, or access Octop locally through localhost or 127.0.0.1.",

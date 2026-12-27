@@ -133,6 +133,16 @@ def _contains_refusal(exc: BaseException) -> bool:
     return "Errno 111" in text or "Connection refused" in text
 
 
+def is_connection_refused(exc: BaseException) -> bool:
+    """Public helper for classifying an immediate connection refusal.
+
+    In the self-hosted secure image, an immediate refusal (Errno 111) is
+    produced by the egress whitelist's REJECT rule rather than by the remote
+    host, and should be reported to the user as an allow-list problem.
+    """
+    return _contains_refusal(exc)
+
+
 async def _probe_one(label: str, url: str) -> EndpointResult:
     host, port = _normalize_endpoint(url)
     if not host:
