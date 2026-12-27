@@ -193,6 +193,7 @@ def test_discovery_scans_connectors_and_mail_ports() -> None:
     script = _read_script()
     assert "SELECT kind, config_json FROM connectors" in script
     assert "add_mail_hosts" in script
+    assert 'kind in ("mail", "qq-mail")' in script
     assert "MAIL_PORTS = (993, 587, 465, 143, 25, 995)" in script
     assert "MAIL_ALLOW_HOSTS}" in script
 

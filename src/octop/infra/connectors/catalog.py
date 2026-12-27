@@ -261,14 +261,26 @@ def _load_catalog() -> tuple[ConnectorCatalogEntry, ...]:
 
 _CATALOG: tuple[ConnectorCatalogEntry, ...] = _load_catalog()
 
+# Legacy kind names kept readable for databases and integrations created
+# before the rename. New connectors always use the canonical kind.
+LEGACY_KIND_ALIASES: dict[str, str] = {
+    "qq-mail": "mail",
+}
+
+
+def canonical_kind(kind: str) -> str:
+    """Resolve a legacy connector kind to its current catalog kind."""
+    return LEGACY_KIND_ALIASES.get(kind, kind)
+
 
 def list_catalog() -> list[ConnectorCatalogEntry]:
     return list(_CATALOG)
 
 
 def get_catalog_entry(kind: str) -> ConnectorCatalogEntry | None:
+    target = canonical_kind(kind)
     for entry in _CATALOG:
-        if entry.kind == kind:
+        if entry.kind == target:
             return entry
     return None
 

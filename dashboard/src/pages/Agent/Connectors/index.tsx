@@ -69,6 +69,7 @@ import { ConnectorInstanceCard } from "./ConnectorInstanceCard";
 import { CustomMcpDrawer } from "./CustomMcpDrawer";
 import {
   INLINE_CREDENTIAL_GUIDE_KINDS,
+  canonicalConnectorKind,
   HIDE_INLINE_FIELD_GUIDE_KINDS,
   MAIL_PROVIDERS,
   mailProviderById,
@@ -2804,7 +2805,7 @@ export default function ConnectorsPage() {
     () =>
       visibleInstances.filter((instance) =>
         matchesConnectorCategory(
-          catalogByKind.get(instance.kind)?.category,
+          catalogByKind.get(canonicalConnectorKind(instance.kind))?.category,
           activeCategory,
         ),
       ),
@@ -3047,7 +3048,8 @@ export default function ConnectorsPage() {
                         key={instance.instance_id}
                         instance={instance}
                         catalogEntry={catalog.find(
-                          (entry) => entry.kind === instance.kind,
+                          (entry) =>
+                            entry.kind === canonicalConnectorKind(instance.kind),
                         )}
                         onEdit={(item) => {
                           if (item.kind === "custom-mcp") {
@@ -3059,7 +3061,7 @@ export default function ConnectorsPage() {
                             return;
                           }
                           const entry = catalog.find(
-                            (row) => row.kind === item.kind,
+                            (row) => row.kind === canonicalConnectorKind(item.kind),
                           );
                           if (entry) handleConfigure(entry, item);
                         }}

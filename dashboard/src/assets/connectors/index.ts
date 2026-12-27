@@ -21,7 +21,7 @@ import openComputerUse from "./open-computer-use.png";
 import openalex from "./openalex.svg";
 import qcc from "./qcc.png";
 import ragflow from "./ragflow.svg";
-import qqMail from "./qq-mail.png";
+import mail from "./mail.png";
 import qqMusic from "./qq-music.png";
 import tencentDocs from "./tencent-docs.png";
 import tencentIma from "./tencent-ima.png";
@@ -41,7 +41,8 @@ export const CONNECTOR_LOGOS: Record<string, string> = {
   "tencent-ardot": tencentArdot,
   "tencent-docs": tencentDocs,
   "baidu-map": baiduMap,
-  "qq-mail": qqMail,
+  mail,
+  "qq-mail": mail, // legacy alias for pre-rename instances
   caldav,
   "qq-music": qqMusic,
   fliggy,

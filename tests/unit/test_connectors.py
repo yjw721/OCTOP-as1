@@ -1024,7 +1024,7 @@ def test_tencent_news_probe_rejects_bad_api_key(monkeypatch: pytest.MonkeyPatch)
 
 def test_mail_provider_netease():
     payload = validate_create_credentials(
-        "qq-mail",
+        "mail",
         {
             "email": "a@163.com",
             "password": "code",
@@ -1037,7 +1037,7 @@ def test_mail_provider_netease():
 
 def test_mail_provider_netease_126_uses_126_hosts():
     payload = validate_create_credentials(
-        "qq-mail",
+        "mail",
         {
             "email": "a@126.com",
             "password": "code",
@@ -1050,7 +1050,7 @@ def test_mail_provider_netease_126_uses_126_hosts():
 
 def test_mail_provider_netease_yeah_uses_yeah_hosts():
     payload = validate_create_credentials(
-        "qq-mail",
+        "mail",
         {
             "email": "a@yeah.net",
             "password": "code",
@@ -1089,7 +1089,7 @@ def test_every_catalog_entry_has_category():
         "didi": "travel",
         "dify": "self_hosted",
         "yuandian": "professional",
-        "qq-mail": "productivity",
+        "mail": "productivity",
         "github": "professional",
     }
     for entry in list_catalog():

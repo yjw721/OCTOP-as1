@@ -179,15 +179,15 @@
       ]
     },
     {
-      "kind": "qq-mail",
-      "name": { "en": "Personal Mail", "zh": "个人邮箱" },
+      "kind": "mail",
+      "name": { "en": "Mail", "zh": "邮箱" },
       "description": {
-        "en": "Connect QQ Mail, NetEase Mail, Gmail, and others over IMAP/SMTP",
-        "zh": "通过 IMAP/SMTP 连接 QQ 邮箱、网易邮箱、Gmail 等"
+        "en": "Connect any IMAP/SMTP mailbox (QQ Mail, NetEase Mail, Gmail, and others)",
+        "zh": "通过 IMAP/SMTP 连接各类邮箱（QQ 邮箱、网易邮箱、Gmail 等）"
       },
       "auth_kind": "imap_app_password",
       "doc_url": "https://mail.qq.com/",
-      "icon": "qq-mail",
+      "icon": "mail",
       "color": "#12b7f5",
       "phase": "available",
       "mcp_mode": "gateway",

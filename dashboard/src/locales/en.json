@@ -8639,7 +8639,7 @@
     "tokenHint": "Copy the token from the auth page and paste here",
     "showManual": "Paste token manually",
     "hideManual": "Hide manual input",
-    "qqMailAuthGuide": "How to get mailbox authorization code",
+    "mailAuthGuide": "How to get mailbox authorization code",
     "personalMailAuthGuide": "How to get mailbox authorization code",
     "caldavProvider": "Calendar provider",
     "caldavOfficialGuide": "Official documentation",

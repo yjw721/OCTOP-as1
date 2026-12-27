@@ -30,7 +30,12 @@ export const MAIL_PROVIDERS = [
 export type MailProviderId = (typeof MAIL_PROVIDERS)[number]["id"];
 
 /** Connectors that use inline credential guide links instead of top auth buttons. */
-export const INLINE_CREDENTIAL_GUIDE_KINDS = new Set(["qq-mail"]);
+export const INLINE_CREDENTIAL_GUIDE_KINDS = new Set(["mail", "qq-mail"]);
+
+/** Resolve a legacy connector kind persisted before the catalog rename. */
+export function canonicalConnectorKind(kind: string): string {
+  return kind === "qq-mail" ? "mail" : kind;
+}
 
 /** Connectors with a top auth button — hide redundant links under form fields. */
 export const HIDE_INLINE_FIELD_GUIDE_KINDS = new Set([

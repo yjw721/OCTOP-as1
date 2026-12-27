@@ -8640,7 +8640,7 @@
     "tokenHint": "在授权页复制 Token 后粘贴",
     "showManual": "手动粘贴 Token",
     "hideManual": "收起手动输入",
-    "qqMailAuthGuide": "如何获取邮箱授权码",
+    "mailAuthGuide": "如何获取邮箱授权码",
     "personalMailAuthGuide": "如何获取邮箱授权码",
     "caldavProvider": "日历服务商",
     "caldavOfficialGuide": "查看官方文档",

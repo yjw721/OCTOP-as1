@@ -40,7 +40,8 @@ class GatewayAdapter(Protocol):
 
 _ADAPTERS: dict[str, GatewayAdapter] = {
     "agently-cli": agently_cli,
-    "qq-mail": qq_mail,
+    "mail": qq_mail,
+    "qq-mail": qq_mail,  # legacy alias for pre-rename connector rows
     "qq-music": qq_music,
     "fliggy": fliggy,
     "baidu-map": baidu_map,

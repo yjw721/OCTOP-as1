@@ -41,7 +41,7 @@ are updating `catalog.json` in the same change.
 | `wechat-reading` | Weixin Reading | 微信读书 | media | api_key | gateway |
 | `tencent-lexiang` | Tencent Lexiang | 腾讯乐享 | office | api_key | remote |
 | `tencent-weiyun` | Tencent Weiyun | 腾讯微云 | office | personal_token | remote |
-| `qq-mail` | Personal Mail | 个人邮箱 | productivity | imap_app_password | gateway |
+| `mail` | Mail | 邮箱 | productivity | imap_app_password | gateway |
 | `qq-music` | QQ Music | QQ 音乐 | media | api_key | gateway |
 | `fliggy` | Fliggy | 飞猪 | travel | api_key | gateway |
 | `baidu-map` | Baidu Maps | 百度地图 | travel | api_key | gateway |

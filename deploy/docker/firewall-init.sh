@@ -287,7 +287,7 @@ for (kind, config_json) in rows:
         config = {}
     for match in url_re.findall(config_json or ""):
         add_host(match)
-    if kind == "qq-mail" or config.get("email"):
+    if kind in ("mail", "qq-mail") or config.get("email"):
         add_mail_hosts(config)
 
 for pair in sorted(pairs):

@@ -22,7 +22,7 @@ def build_instance_config_json(
 ) -> str | None:
     """Build ``connectors.config_json`` payload; None when empty."""
     config: dict[str, Any] = {}
-    if kind == "qq-mail" and email:
+    if kind in ("mail", "qq-mail") and email:
         config["email"] = email
     if description:
         config["description"] = description
