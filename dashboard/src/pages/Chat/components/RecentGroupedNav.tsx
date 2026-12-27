@@ -1296,6 +1296,9 @@ export default function RecentGroupedNav({
         toggleGroup: toggleSelectedGroup,
       }
     : undefined;
+  // Keep the nav calm: the batch action bar only appears once something is
+  // actually selected. Entering batch mode merely reveals quiet checkboxes.
+  const hasSelection = selectedSessions.size > 0 || selectedGroups.size > 0;
 
   // Group-aware row actions: the "move to group" submenu is fed from the
   // groups this user owns, and moving goes through the project API.
@@ -1362,7 +1365,7 @@ export default function RecentGroupedNav({
 
   return (
     <div className={styles.recentGroupedNav}>
-      {batchMode ? (
+      {batchMode && hasSelection ? (
         <BatchToolbar
           target={batchTarget}
           onTargetChange={setBatchTarget}
@@ -1386,7 +1389,20 @@ export default function RecentGroupedNav({
         />
       ) : (
         <div className={styles.navGroupManageRow}>
-          {view === "grouped" ? (
+          {batchMode ? (
+            <button
+              type="button"
+              className={styles.navBatchManageButton}
+              onClick={() =>
+                batchTarget === "groups"
+                  ? toggleSelectAllGroups()
+                  : toggleSelectAll()
+              }
+            >
+              {t("chat.batchSelectAll", "全选")}
+            </button>
+          ) : null}
+          {view === "grouped" && !batchMode ? (
             <Dropdown
               menu={{ items: projectMenu }}
               trigger={["click"]}
@@ -1405,10 +1421,19 @@ export default function RecentGroupedNav({
           <button
             type="button"
             className={styles.navBatchManageButton}
-            onClick={() => setBatchMode(true)}
+            aria-label={
+              batchMode
+                ? t("chat.batchExit", "退出批量管理")
+                : t("chat.batchManage", "批量管理")
+            }
+            onClick={() => (batchMode ? exitBatchMode() : setBatchMode(true))}
           >
             <ListChecks size={13} strokeWidth={2} aria-hidden />
-            <span>{t("chat.batchManage", "批量管理")}</span>
+            <span>
+              {batchMode
+                ? t("chat.batchDone", "完成")
+                : t("chat.batchManage", "批量管理")}
+            </span>
           </button>
         </div>
       )}
@@ -1441,17 +1466,25 @@ export default function RecentGroupedNav({
               ? selection.selectedGroups.has(section.id)
               : false;
             return (
-              <section key={section.id} className={styles.navBucket}>
+              <section
+                key={section.id}
+                className={cx(
+                  styles.navBucket,
+                  section.id === "__ungrouped__" && styles.navUngroupedBucket,
+                )}
+              >
                 <div className={styles.navGroupHeaderRow}>
                   {selection && section.project ? (
-                    <input
-                      type="checkbox"
-                      className={styles.batchCheckbox}
-                      checked={groupSelected}
-                      aria-label={t("chat.batchSelectGroup", "选择分组")}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() => selection.toggleGroup(section.id)}
-                    />
+                    <span className={styles.batchCheckboxSlot}>
+                      <input
+                        type="checkbox"
+                        className={styles.batchCheckbox}
+                        checked={groupSelected}
+                        aria-label={t("chat.batchSelectGroup", "选择分组")}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => selection.toggleGroup(section.id)}
+                      />
+                    </span>
                   ) : null}
                   <button
                     type="button"
@@ -1499,16 +1532,18 @@ export default function RecentGroupedNav({
                     </Dropdown>
                   ) : null}
                 </div>
-                {!collapsed
-                  ? section.entries.map((entry) => (
+                {!collapsed ? (
+                  <div className={styles.navGroupItems}>
+                    {section.entries.map((entry) => (
                       <SessionRow
                         key={`${entry.agent.agent_id}:${entry.session.id}`}
                         entry={entry}
                         actions={sessionActions}
                         selection={selection}
                       />
-                    ))
-                  : null}
+                    ))}
+                  </div>
+                ) : null}
               </section>
             );
           })}

@@ -124,6 +124,9 @@ describe("Recent grouped nav — batch management", () => {
     expect(screen.getAllByLabelText("选择对话")).toHaveLength(3);
     // The per-row overflow menu is hidden while selecting.
     expect(screen.queryAllByLabelText("More")).toHaveLength(0);
+    // No selection yet → only a quiet "select all" entry is shown, not the full action bar.
+    expect(screen.queryByRole("button", { name: /对话\s*·\s*已选/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^置顶$/ })).toBeNull();
   });
 
   it("counts the selected conversations and pins them all at once", async () => {
@@ -154,9 +157,9 @@ describe("Recent grouped nav — batch management", () => {
     await waitFor(() => {
       expect(onPin).toHaveBeenCalledTimes(1);
     });
-    // The toolbar stays alive, the acted-upon selection is reset.
+    // Batch mode stays active, but the action bar hides once the selection is cleared.
     expect(screen.getByRole("button", { name: /退出批量管理/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /对话\s*·\s*已选\s*0/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /对话\s*·\s*已选/ })).toBeNull();
   });
 
   it("unpins a selected conversation that was already pinned", async () => {

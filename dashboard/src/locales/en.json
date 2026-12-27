@@ -2326,6 +2326,7 @@
     "projectSaveFailed": "Failed to save group",
     "batchManage": "Batch manage",
     "batchExit": "Exit batch management",
+    "batchDone": "Done",
     "batchSelectAll": "Select all",
     "batchSelectConversation": "Select conversation",
     "batchSelectGroup": "Select group",

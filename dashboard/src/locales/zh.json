@@ -2326,6 +2326,7 @@
     "projectSaveFailed": "保存分组失败",
     "batchManage": "批量管理",
     "batchExit": "退出批量管理",
+    "batchDone": "完成",
     "batchSelectAll": "全选",
     "batchSelectConversation": "选择对话",
     "batchSelectGroup": "选择分组",
