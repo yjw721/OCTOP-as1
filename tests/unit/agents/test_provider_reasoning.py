@@ -27,6 +27,18 @@ def test_minimax_token_plan_reasoning_is_always_on() -> None:
     assert capability["default_mode"] == "enabled"
 
 
+def test_minimax_m3_requires_adaptive_thinking() -> None:
+    capability = reasoning_capability(
+        {"id": "MiniMax-M3.1-Flash", "reasoning": True},
+        base_url="https://api.minimax.io/v1",
+    )
+    assert capability is not None
+    assert capability["toggle"] is False
+    assert capability["default_mode"] == "enabled"
+    assert capability["adapter"] == "status_only"
+    assert reasoning_request_parameters(capability, mode="disabled", effort=None) == {}
+
+
 def test_deepseek_v4_uses_nested_effort_parameter() -> None:
     for base_url in (
         "https://api.lkeap.cloud.tencent.com/plan/v3",

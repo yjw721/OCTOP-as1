@@ -81,7 +81,10 @@ def reasoning_capability(
             else "auto",
             "adapter": _legacy_adapter(model_id, base_url=base_url),
         }
-        if model_id in {"minimax-m2.5", "minimax-m2.7"}:
+        if model_id in {"minimax-m2.5", "minimax-m2.7"} or model_id.startswith("minimax-m3"):
+            # MiniMax M2.5/M2.7 always think; M3.x (e.g. MiniMax-M3.1-Flash)
+            # requires adaptive thinking and rejects thinking.type="disabled"
+            # (and reasoning_effort="none") with HTTP 400 / code 2013.
             raw.update(
                 {
                     "toggle": False,

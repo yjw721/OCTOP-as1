@@ -244,6 +244,29 @@ def extraction_options(provider: Any, model_id: str, model: Any) -> dict[str, An
     return options
 
 
+def _requires_adaptive_thinking(exc: Exception) -> bool:
+    """Detect gateways that reject disabled thinking despite advertising a toggle."""
+    text = str(exc).lower()
+    return "requires adaptive thinking" in text or (
+        'thinking.type="disabled"' in text and "not allowed" in text
+    )
+
+
+def _adaptive_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Replace a disabled-thinking override with adaptive thinking for one retry."""
+    next_options = dict(options)
+    next_options.pop("reasoning_effort", None)
+    extra = dict(next_options.get("extra_body") or {})
+    thinking = extra.get("thinking")
+    if isinstance(thinking, dict) and str(thinking.get("type") or "").lower() == "disabled":
+        extra["thinking"] = {"type": "adaptive"}
+    elif thinking is None and "thinking" in extra:
+        extra["thinking"] = {"type": "adaptive"}
+    if extra:
+        next_options["extra_body"] = extra
+    return next_options
+
+
 class GraphExtractor:
     """Extract one chunk's entities and relations with the configured chat model."""
 
@@ -260,6 +283,8 @@ class GraphExtractor:
         # The OpenAI and Anthropic adapters take a per-request timeout; Bedrock does not.
         if KIND_TO_PROTOCOL.get(provider.kind, provider.kind) != "bedrock":
             options["timeout"] = CALL_TIMEOUT_S
+        self._base_model = model
+        self._options = options
         self._model = model.bind(**options) if options else model
 
     def __call__(self, *, filename: str, ordinal: int, text: str) -> ChunkGraph:
@@ -270,5 +295,15 @@ class GraphExtractor:
             filename=filename,
             text=text,
         )
-        reply = llm_text_content(self._model.invoke([HumanMessage(content=prompt)]))
+        messages = [HumanMessage(content=prompt)]
+        try:
+            reply = llm_text_content(self._model.invoke(messages))
+        except Exception as exc:
+            if not _requires_adaptive_thinking(exc):
+                raise
+            # Some providers reject thinking disabled even when their metadata
+            # advertises a toggle. Switch to adaptive thinking once and reuse it
+            # for the remaining passages in this build.
+            self._model = self._base_model.bind(**_adaptive_options(self._options))
+            reply = llm_text_content(self._model.invoke(messages))
         return parse_extraction(reply, ordinal=ordinal)

@@ -289,3 +289,79 @@ def test_extraction_leaves_models_that_always_think_uncapped() -> None:
         )
         == {}
     )
+
+
+def test_extraction_does_not_disable_thinking_on_minimax_m3() -> None:
+    provider = SimpleNamespace(
+        base_url="https://api.minimax.io/v1",
+        get_models=lambda: [{"id": "MiniMax-M3.1-Flash", "reasoning": True}],
+    )
+
+    assert (
+        graph_extract.extraction_options(
+            provider, "MiniMax-M3.1-Flash", SimpleNamespace()
+        )
+        == {}
+    )
+
+
+def test_extractor_retries_with_adaptive_thinking_when_disabled_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = {
+        "knowledge_graph_enabled": "true",
+        "knowledge_graph_provider_id": "7",
+        "knowledge_graph_model": "chat-1",
+    }
+    bound: list[dict[str, object]] = []
+    calls = 0
+
+    class _Model:
+        def bind(self, **options: object) -> _Model:
+            bound.append(options)
+            return self
+
+        def invoke(self, messages: list[object]) -> SimpleNamespace:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError(
+                    'Error code: 400 - model requires adaptive thinking; '
+                    'thinking.type="disabled" is not allowed (2013)'
+                )
+            return SimpleNamespace(content='{"entities":[{"name":"Apollo","type":"product"}]}')
+
+    monkeypatch.setattr(graph_extract, "build_probe_chat_model", lambda *_a, **_k: _Model())
+    provider = SimpleNamespace(
+        name="minimax",
+        kind="openai",
+        enabled=True,
+        api_key="key",
+        base_url="https://api.minimax.io/v1",
+        get_models=lambda: [
+            {
+                "id": "chat-1",
+                "reasoning_config": {
+                    "adapter": "thinking",
+                    "toggle": True,
+                    "default_mode": "auto",
+                    "efforts": ["high"],
+                    "default_effort": "high",
+                },
+            }
+        ],
+    )
+    services = SimpleNamespace(
+        settings_repo=SimpleNamespace(get=settings.get), provider_repo=_repo(provider)
+    )
+
+    extractor = GraphExtractor(services)
+    graph = extractor(filename="plan.md", ordinal=0, text="Apollo ships in May.")
+
+    assert [item.name for item in graph.entities] == ["Apollo"]
+    assert calls == 2
+    assert bound[-1]["extra_body"] == {"thinking": {"type": "adaptive"}}
+    # The rebound adaptive model is reused, so the next chunk needs no retry.
+    graph2 = extractor(filename="plan.md", ordinal=1, text="Apollo ships in June.")
+    assert calls == 3
+    assert graph2.ordinal == 1
