@@ -39,6 +39,7 @@ import {
   ChevronRight,
   FolderPlus,
   FilePlus,
+  FolderOpen,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
@@ -55,6 +56,10 @@ import { isAgentChatReady } from "../../../../utils/agentError";
 import { apiErrorMessage } from "../../../../utils/apiError";
 import { saveBlobAsFile } from "../../../../utils/saveBlobAsFile";
 import { isImeComposing } from "../../../../utils/ime";
+import {
+  normalizeLocalPathInput,
+  requestHostOpenLocalPath,
+} from "../../../../utils/openLocalPath";
 import AgentNotReadyScreen from "../../../Chat/components/AgentNotReadyScreen";
 import { fileTreeIcon } from "../../../../utils/fileTreeIcon";
 import { dedupeFileTreeInfos } from "../../../../utils/fileTreeNodes";
@@ -315,6 +320,9 @@ export default function WorkspaceDrawer({
   const [saving, setSaving] = useState(false);
   const [previewMode, setPreviewMode] = useState(true);
   const [archiveExporting, setArchiveExporting] = useState(false);
+  const [openLocalPathOpen, setOpenLocalPathOpen] = useState(false);
+  const [localPathValue, setLocalPathValue] = useState("");
+  const [openingLocalPath, setOpeningLocalPath] = useState(false);
   const [archiveImportOpen, setArchiveImportOpen] = useState(false);
   const [archiveImportMode, setArchiveImportMode] = useState<
     "merge" | "replace"
@@ -1050,6 +1058,42 @@ export default function WorkspaceDrawer({
     return false;
   };
 
+  const confirmOpenLocalPath = async () => {
+    if (!normalizeLocalPathInput(localPathValue)) {
+      message.warning(t("workspace.openLocalPathInvalid", "请输入有效的本地路径"));
+      return;
+    }
+    setOpeningLocalPath(true);
+    try {
+      const result = await requestHostOpenLocalPath(localPathValue);
+      if (!result.ok) {
+        message.error(
+          result.message ||
+            t("workspace.openLocalPathFailed", "打开本地路径失败"),
+        );
+        return;
+      }
+      setOpenLocalPathOpen(false);
+      setLocalPathValue("");
+      message.success(
+        t(
+          "workspace.openLocalPathLaunched",
+          "已在宿主机资源管理器中打开本地路径",
+        ),
+      );
+    } catch (error) {
+      message.error(
+        apiErrorMessage(
+          error,
+          t("workspace.openLocalPathFailed", "打开本地路径失败"),
+          t,
+        ),
+      );
+    } finally {
+      setOpeningLocalPath(false);
+    }
+  };
+
   const exportArchive = async () => {
     setArchiveExporting(true);
     try {
@@ -1132,6 +1176,16 @@ export default function WorkspaceDrawer({
             {isMobile ? null : t("common.refresh")}
           </Button>
         </Tooltip>
+        <Tooltip title={t("workspace.openLocalPath", "打开本地路径")}>
+          <Button
+            size="small"
+            icon={<FolderOpen size={13} />}
+            onClick={() => setOpenLocalPathOpen(true)}
+            aria-label={t("workspace.openLocalPath", "打开本地路径")}
+          >
+            {isMobile ? null : t("workspace.openLocalPath", "打开本地路径")}
+          </Button>
+        </Tooltip>
         <Tooltip title={t("workspace.exportArchive")}>
           <Button
             size="small"
@@ -1179,6 +1233,35 @@ export default function WorkspaceDrawer({
 
   const workspaceBody = (
     <>
+      <Modal
+        title={t("workspace.openLocalPathTitle", "打开宿主机本地路径")}
+        open={openLocalPathOpen}
+        onCancel={() => setOpenLocalPathOpen(false)}
+        onOk={confirmOpenLocalPath}
+        confirmLoading={openingLocalPath}
+        okText={t("common.open", "打开")}
+        cancelText={t("common.cancel")}
+      >
+        <Input
+          value={localPathValue}
+          onChange={(e) => setLocalPathValue(e.target.value)}
+          onPressEnter={(e) => {
+            if (!isImeComposing(e)) confirmOpenLocalPath();
+          }}
+          placeholder={t(
+            "workspace.openLocalPathPlaceholder",
+            "输入或粘贴本地目录或文件路径",
+          )}
+          autoFocus
+        />
+        <p style={{ marginTop: 8, marginBottom: 0, opacity: 0.7 }}>
+          {t(
+            "workspace.openLocalPathHint",
+            "路径仅在本机解析，由系统文件管理器打开。",
+          )}
+        </p>
+      </Modal>
+
       <Modal
         title={t("workspace.archiveImportTitle")}
         open={archiveImportOpen}

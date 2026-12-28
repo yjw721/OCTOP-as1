@@ -45,6 +45,20 @@ function sendMonacoFile(
 }
 
 /**
+ * Recursive copy via copyFileSync/mkdirSync. Avoids fs.cpSync(recursive:true),
+ * which is unavailable in some sandboxed Node runtimes.
+ */
+function copyDirSync(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const from = path.join(src, entry.name);
+    const to = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyDirSync(from, to);
+    else if (entry.isFile()) fs.copyFileSync(from, to);
+  }
+}
+
+/**
  * Serve the full monaco-editor ``min/vs`` tree (loader, editor, languages,
  * and workers) from the page origin. ``@monaco-editor/loader`` otherwise
  * downloads that tree from jsDelivr, which hangs on a LAN with no outbound
@@ -72,7 +86,7 @@ export function monacoSameOrigin(rootDir: string): Plugin {
       }
       const outDir = options.dir;
       if (!outDir) return;
-      fs.cpSync(vsDir, path.join(outDir, "monaco", "vs"), { recursive: true });
+      copyDirSync(vsDir, path.join(outDir, "monaco", "vs"));
     },
   };
 }

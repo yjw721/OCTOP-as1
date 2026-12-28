@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from octop_harness.backends.utils import BackendOperationNotSupportedError
 from pydantic import BaseModel
 
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
+from octop.api.common.host_bridge import (
+    HostBridgeOfflineError,
+    HostBridgeTimeoutError,
+    request_open_local_path,
+)
 from octop.api.common.content_disposition import content_disposition
 from octop.api.common.upload_limit import read_upload_capped
 from octop.api.common.workspace import (
@@ -944,3 +950,26 @@ async def import_workspace_archive(
     )
     _schedule_workspace_archive(server, agent_id)
     return {"ok": True, **result}
+
+
+class OpenLocalPathBody(BaseModel):
+    path: str
+
+
+@router.post(
+    "/workspace/open-local-path",
+    summary="Open an arbitrary host local path in Windows Explorer",
+)
+async def open_local_path(
+    body: OpenLocalPathBody,
+    user: Any = Depends(current_user),
+) -> dict[str, Any]:
+    """Forward a local path to the host bridge daemon (no server-side path mapping)."""
+    try:
+        return await asyncio.to_thread(request_open_local_path, body.path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HostBridgeOfflineError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HostBridgeTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
